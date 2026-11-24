@@ -1,14 +1,10 @@
 /**
  * LastCutSceneContracts
  *
- * Owns: the exact scene object names (LEAF tests find objects by these names),
- * the generated sfx asset paths, the icon names the controls panel uses, and the
- * layout and timing defaults (workbench pose, print hinge, peel and fold angles,
- * ghost lift). These are in-code reference values. Some components read them
- * directly; the Inspector knobs (brush radius, print rest angle, peel, fold and
- * ghost timing, pulse speed, ink colours) are separate literals on the components.
- * The scene itself is authored, so editing a position here does not move anything:
- * move objects in the scene, or use LastCutPrintSheet.restAngleDeg for the print.
+ * Owns: the exact scene object names (LEAF tests find objects by these names), the
+ * generated sfx asset paths, the icon names the controls panel uses, and the layout and
+ * timing defaults read in code (block, print and mat sizes, page turn, pulse, carving feel).
+ * The scene itself is authored: editing a position here does not move an authored object.
  *
  * Inputs: none (plain module).
  *
@@ -18,25 +14,24 @@
 /** Stable scene object names. Keep in sync with the authored scene. */
 export const LastCutNames = {
     workbench: "LastCutWorkbench",
-    virtualTable: "VirtualTable",
+    cuttingMat: "CuttingMat",
+    blockRig: "BlockRig",
     linoBlock: "LinoBlock",
     carveSurface: "CarveSurface",
     blockStrayMarks: "BlockStrayMarks",
     carveCursor: "CarveCursor",
     printHinge: "PrintHinge",
     testPrintSheet: "TestPrintSheet",
-    printFace: "PrintFace",
-    paperBack: "PaperBack",
     printStrayMarks: "PrintStrayMarks",
     finishedGhost: "FinishedGhost",
-    colourSwatches: "ColourSwatches",
-    swatchOrange: "SwatchOrange",
-    swatchViolet: "SwatchViolet",
     controls: "LastCutControls",
     statusText: "StatusText",
     testPrintButton: "TestPrintButton",
     printColourButton: "PrintColourButton",
     showFinishedButton: "ShowFinishedButton",
+    firstUseHint: "FirstUseHint",
+    stepLabel: "StepLabel",
+    progressRing: "ProgressRing",
     audio: "LastCutAudio",
 };
 
@@ -45,6 +40,8 @@ export const LastCutSfxPaths = {
     colourClearedChime: "Assets/GeneratedSFX/ColourClearedChime.wav",
     finalPrintChime: "Assets/GeneratedSFX/FinalPrintChime.wav",
     paperPeel: "Assets/GeneratedSFX/PaperPeel.wav",
+    scrapeLoop: "Assets/GeneratedSFX/LinoScrapeLoop.wav",
+    blockPickUp: "Assets/GeneratedSFX/BlockPickUp.wav",
 };
 
 /** Icons used by the controls panel (Assets/Icons/<name>.png). */
@@ -55,38 +52,44 @@ export const LastCutIconNames = {
 };
 
 /**
- * Layout reference values in workbench local cm (the workbench origin is the
- * centre of the block's top surface). They record the authored layout; only
- * cursorYCm, cursorRingWidthCm and foldAngleDeg are read at runtime.
+ * Sizes in cm. The block frame origin is the centre of the carving area on the block top;
+ * the workbench (mat) frame origin is the centre of the mat top.
  */
 export const LastCutLayout = {
-    workbenchWorldCm: { x: 0, y: -15, z: -48 },
-    hingeLocalCm: { x: 0, y: 0.3, z: -7.5 },
-    sheetOffsetCm: 7.5,
-    restAngleDeg: 115,
-    foldAngleDeg: 180,
-    ghostLiftCm: 1,
-    carveSurfaceYCm: 0.02,
-    cursorYCm: 0.1,
-    cursorRingWidthCm: 0.15,
+    /** Lino block: the 20 x 15 carving area plus a 0.8 cm bevelled rim all round. */
+    blockHalfW: 10.8,
+    blockHalfD: 8.3,
+    blockThick: 1.0,
+    bevelDrop: 0.45,
+    /** Paper is the same size as the block; it lands this far to the right of the block. */
+    printGap: 2.0,
+    /** Cutting mat. */
+    matW: 60,
+    matD: 45,
+    /** Layer heights above the lino top (block frame y). */
+    guideY: 0.01,
+    carveY: 0.02,
+    blockStrayY: 0.035,
+    cursorY: 0.05,
+    cursorRingWidthCm: 0.12,
+    /** Corner zone of the rim that turns the block instead of sliding it. */
+    turnCornerCm: 3.2,
+    maxTurnDeg: 60,
 };
 
-/** Behaviour and timing defaults, read in code. Only some have an Inspector knob (see the header). */
+/** Behaviour and timing defaults, read in code. Only some have an Inspector knob. */
 export const LastCutDefaults = {
-    brushRadiusCm: 0.8,
-    stampSpacingCm: 0.25,
-    peelSeconds: 0.9,
-    foldSeconds: 0.35,
+    brushRadiusCm: 0.6,
+    stampSpacingCm: 0.15,
+    peelSeconds: 1.25,
+    foldSeconds: 0.4,
     ghostSeconds: 3.0,
-    ghostAlpha: 0.6,
+    ghostAlpha: 0.65,
     ghostFadeSeconds: 0.6,
-    pulseHz: 2.0,
-    strayAlphaMin: 0.25,
+    pulseHz: 1.1,
+    strayAlphaMin: 0.35,
     strayAlphaMax: 1.0,
-    strayDilateCells: 2,
     inkFlashSeconds: 0.8,
     sfxVolume: 0.8,
     inactiveSwatchBrightness: 0.35,
-    swatchPulseAmount: 0.08,
-    swatchPulseHz: 0.8,
 };

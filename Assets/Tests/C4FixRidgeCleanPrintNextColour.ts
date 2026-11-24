@@ -15,6 +15,7 @@ import {
   inRidge,
   isEnabledInHierarchy,
   pressButton,
+  artClassOfCell,
 } from "./LastCutLeafHelpers"
 
 /** Criterion 4: after fixing it, a new test print is clean, and Print this colour moves the guide to colour 2. */
@@ -58,12 +59,13 @@ export class C4FixRidgeCleanPrintNextColour extends Scenario {
     for (let j = 0; j < h; j++) {
       for (let i = 0; i < w; i++) {
         const t = main.isCellTarget(i, j)
-        if (t !== main.getArtClassAtPrint(i, h - 1 - j) <= 1) mismatch++
+        if (t !== artClassOfCell(main, i, j) <= 1) mismatch++
         if (t && !main.isCellCarved(i, j)) newTargets++
       }
     }
     print(`[C4] colour 2 guide mismatches ${mismatch}, cells to carve for colour 2: ${newTargets}`)
     expect(mismatch).toBe(0)
     expect(newTargets).toBeGreaterThan(100)
+    expect(main.getStepLabel()).toBe("Colour 2 of 2")
   }
 }

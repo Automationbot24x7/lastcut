@@ -24,7 +24,8 @@ export class C1BlockAndMirroredGuide extends Scenario {
     await sleep(INIT_WAIT_MS)
     const main = getMain()
 
-    expect(isEnabledInHierarchy("VirtualTable")).toBe(true)
+    expect(isEnabledInHierarchy("CuttingMat")).toBe(true)
+    expect(isEnabledInHierarchy("BlockRig")).toBe(true)
     expect(isEnabledInHierarchy("LinoBlock")).toBe(true)
     expect(isEnabledInHierarchy("CarveSurface")).toBe(true)
 
@@ -42,7 +43,7 @@ export class C1BlockAndMirroredGuide extends Scenario {
     expect(main.isGuideVisible()).toBe(true)
     expect(main.getCarvedCount()).toBe(0)
 
-    // The guide is the art, mirrored: block cell (i, j) prints at (i, 74 - j).
+    // The guide is the art, mirrored left to right: block cell (i, j) prints at (w - 1 - i, j).
     const w = main.getGridWidth()
     const h = main.getGridHeight()
     let targets = 0
@@ -52,7 +53,7 @@ export class C1BlockAndMirroredGuide extends Scenario {
       for (let i = 0; i < w; i++) {
         const t = main.isCellTarget(i, j)
         if (t) targets++
-        if (t !== (main.getArtClassAtPrint(i, h - 1 - j) === 0)) mirroredMismatch++
+        if (t !== (main.getArtClassAtPrint(w - 1 - i, j) === 0)) mirroredMismatch++
         if (t !== (main.getArtClassAtPrint(i, j) === 0)) unmirroredMismatch++
       }
     }
@@ -62,5 +63,10 @@ export class C1BlockAndMirroredGuide extends Scenario {
     expect(unmirroredMismatch).toBeGreaterThan(50)
     expect(main.getRemainingTargetCount()).toBe(targets)
     expect(main.isTestPrintShowing()).toBe(false)
+
+    // First-use hint and step label are up before the first cut.
+    print(`[C1] hint visible ${main.isHintVisible()}, step label "${main.getStepLabel()}"`)
+    expect(main.isHintVisible()).toBe(true)
+    expect(main.getStepLabel()).toBe("Colour 1 of 2")
   }
 }

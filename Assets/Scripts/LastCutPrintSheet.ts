@@ -1,41 +1,58 @@
 // LastCutPrintSheet: component on LastCutWorkbench (always enabled, never on PrintHinge).
-// Owns: the sheet quad and texture binding for PrintFace, PaperBack, PrintStrayMarks and
-// FinishedGhost; the hinge peel (0 to rest, ease-out) and fold away (to 180, then disable
-// PrintHinge); the test/final print showing flags; the ghost show and fade; and the shared
-// stray pulse on the PrintStrayMarks and BlockStrayMarks materials.
-// Inputs: printHinge, printFace, paperBack, printStrayMarks, finishedGhost, blockStrayMarks,
-// restAngleDeg, peelSeconds, foldSeconds, ghostSeconds, ghostAlpha, pulseHz.
-// Must not: compose prints, read carve state, play audio, assign the BlockStrayMarks mesh or
-// texture (LastCutMain owns those), or touch any other component from onAwake.
+// Owns: the paper sheet and its page turn. A test print starts face down on the inked block,
+// its near-left corner lifts first, and the sheet turns over the block's right edge and lands
+// face up on the mat beside the block (a real pull: the turn is what mirrors the picture
+// back the right way round). Fold away lifts the corner again and fades the sheet out.
+// Also owns the test/final showing flags, the finished-picture ghost (show and fade), and the
+// shared pulse of the stray outlines on the print and on the block.
+// Inputs: printHinge (container, child of BlockRig), printFace and paperBack (the two sides
+// of the sheet, sharing one moving mesh), printStrayMarks (outline over the landed print),
+// finishedGhost, blockStrayMarks, peelSeconds, foldSeconds, ghostSeconds, ghostAlpha, pulseHz.
+// Must not: compose prints, read carve state, play audio, assign the BlockStrayMarks texture
+// (LastCutMain owns it), or touch any other component from onAwake.
 
 import { LastCutTextures } from "./LastCutTextures"
 import { LastCutLayout, LastCutDefaults } from "./LastCutSceneContracts"
+import { SheetGrid, buildQuadXZ } from "./LastCutMeshes"
+import { SURFACE_HALF_W_CM, SURFACE_HALF_D_CM } from "./LastCutArtwork"
 
 export type LastCutPrintKind = "test" | "final"
 
-type HingeAnim = "none" | "peel" | "fold"
+type SheetAnim = "none" | "peel" | "fold"
+
+const GRID_NX = 24
+const GRID_NZ = 18
+const LEAD_SPREAD = 0.6 // how far the lifted corner runs ahead of the far corner
 
 @component
 export class LastCutPrintSheet extends BaseScriptComponent {
-  @input @hint("PrintHinge pivot (starts disabled)") printHinge!: SceneObject
-  @input @hint("RenderMeshVisual on PrintFace") printFace!: RenderMeshVisual
-  @input @hint("RenderMeshVisual on PaperBack") paperBack!: RenderMeshVisual
+  @input @hint("PrintHinge container under BlockRig (starts disabled)") printHinge!: SceneObject
+  @input @hint("RenderMeshVisual on PrintFace (printed side of the sheet)") printFace!: RenderMeshVisual
+  @input @hint("RenderMeshVisual on PaperBack (back of the sheet)") paperBack!: RenderMeshVisual
   @input @hint("RenderMeshVisual on PrintStrayMarks") printStrayMarks!: RenderMeshVisual
   @input @hint("RenderMeshVisual on FinishedGhost") finishedGhost!: RenderMeshVisual
   @input @hint("RenderMeshVisual on BlockStrayMarks") blockStrayMarks!: RenderMeshVisual
-  @input @widget(new SliderWidget(90, 180, 1)) @hint("Print rest angle: the print layout knob") restAngleDeg: number = 115
-  @input @widget(new SliderWidget(0.2, 2.0, 0.05)) peelSeconds: number = 0.9
-  @input @widget(new SliderWidget(0.1, 1.0, 0.05)) foldSeconds: number = 0.35
+  @input @widget(new SliderWidget(0.4, 3.0, 0.05)) peelSeconds: number = 1.25
+  @input @widget(new SliderWidget(0.1, 1.0, 0.05)) foldSeconds: number = 0.4
   @input @widget(new SliderWidget(1.0, 10.0, 0.5)) ghostSeconds: number = 3.0
-  @input @widget(new SliderWidget(0.1, 1.0, 0.05)) ghostAlpha: number = 0.6
-  @input @widget(new SliderWidget(0.5, 4.0, 0.1)) pulseHz: number = 2.0
+  @input @widget(new SliderWidget(0.1, 1.0, 0.05)) ghostAlpha: number = 0.65
+  @input @widget(new SliderWidget(0.3, 4.0, 0.1)) pulseHz: number = 1.1
 
   private wired = false
   private ready = false
+  private grid: SheetGrid | null = null
 
-  // Hinge state. phi is the hinge angle in degrees.
-  private phi = 0
-  private animKind: HingeAnim = "none"
+  // Sheet geometry in the block frame.
+  private readonly sheetW = 2 * LastCutLayout.blockHalfW
+  private readonly sheetHalfD = LastCutLayout.blockHalfD
+  private readonly hingeX = LastCutLayout.blockHalfW + LastCutLayout.printGap / 2
+  private readonly startY = 0.08
+  private readonly restY = -LastCutLayout.blockThick + 0.03
+
+  // Turn progress 0 (face down on the block) to 1 (face up on the mat).
+  private progress = 0
+  private sheetAlpha = 1
+  private anim: SheetAnim = "none"
   private animFrom = 0
   private animTo = 0
   private animDuration = 1
@@ -72,41 +89,45 @@ export class LastCutPrintSheet extends BaseScriptComponent {
       print("LastCutPrintSheet: setup skipped, inputs not wired")
       return
     }
-    if (!textures) {
-      print("LastCutPrintSheet: setup skipped, textures missing")
-      return
-    }
-
-    // Own a private material per sheet visual so texture and alpha writes never leak
-    // into a material shared with another object.
+    // Own a private material per visual so texture and alpha writes never leak.
     this.ownMaterial(this.printFace)
     this.ownMaterial(this.paperBack)
     this.ownMaterial(this.printStrayMarks)
     this.ownMaterial(this.finishedGhost)
 
-    const quad = LastCutTextures.buildSheetQuad()
-    this.printFace.mesh = quad
-    this.paperBack.mesh = quad
-    this.printStrayMarks.mesh = quad
-    this.finishedGhost.mesh = quad
+    this.grid = new SheetGrid(GRID_NX, GRID_NZ)
+    this.printFace.mesh = this.grid.mesh
+    this.paperBack.mesh = this.grid.mesh
 
-    const facePass = this.passOf(this.printFace)
-    if (facePass) {
-      facePass.baseTex = textures.printTexture
-      facePass.twoSided = true
+    const face = this.passOf(this.printFace)
+    if (face) {
+      face.baseTex = textures.printTexture
+      face.twoSided = false
+      face.cullMode = CullMode.Back
+      face.blendMode = BlendMode.Normal
+      face.depthWrite = true
+    }
+    const back = this.passOf(this.paperBack)
+    if (back) {
+      back.baseColor = new vec4(0.24, 0.23, 0.26, 1)
+      back.twoSided = false
+      back.cullMode = CullMode.Front
+      back.blendMode = BlendMode.Normal
+      back.depthWrite = true
     }
 
-    const backPass = this.passOf(this.paperBack)
-    if (backPass) {
-      backPass.twoSided = true
-    }
-
+    // Overlays over the landed print, the picture area only (the paper has a margin).
+    const restX = this.hingeX + this.sheetW / 2
+    this.printStrayMarks.mesh = buildQuadXZ(SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, 0)
+    this.printStrayMarks.getSceneObject().getTransform().setLocalPosition(new vec3(restX, this.restY + 0.03, 0))
     const strayPass = this.passOf(this.printStrayMarks)
     if (strayPass) {
       strayPass.baseTex = textures.printStrayTexture
       this.makeTransparent(strayPass)
     }
 
+    this.finishedGhost.mesh = buildQuadXZ(LastCutLayout.blockHalfW, LastCutLayout.blockHalfD, 0)
+    this.finishedGhost.getSceneObject().getTransform().setLocalPosition(new vec3(restX, this.restY + 0.06, 0))
     const ghostPass = this.passOf(this.finishedGhost)
     if (ghostPass) {
       ghostPass.baseTex = textures.ghostTexture
@@ -119,15 +140,18 @@ export class LastCutPrintSheet extends BaseScriptComponent {
       this.makeTransparent(blockStrayPass)
     }
 
+    this.progress = 0
+    this.applySheet()
     this.ready = true
   }
 
   showPrint(kind: LastCutPrintKind): void {
     if (!this.wired) return
     this.printHinge.enabled = true
-    this.phi = 0
-    this.applyPhi()
-    this.startAnim("peel", 0, this.restAngleDeg, this.peelSeconds)
+    this.progress = 0
+    this.setSheetAlpha(1)
+    this.applySheet()
+    this.startAnim("peel", 0, 1, this.peelSeconds)
     this.testShowing = kind === "test"
     this.finalShowing = kind === "final"
   }
@@ -137,22 +161,22 @@ export class LastCutPrintSheet extends BaseScriptComponent {
     this.finalShowing = false
     if (!this.wired) return
     if (this.printHinge.enabled) {
-      this.startAnim("fold", this.phi, LastCutLayout.foldAngleDeg, this.foldSeconds)
+      this.startAnim("fold", this.progress, Math.min(this.progress, 0.72), this.foldSeconds)
     } else {
-      this.animKind = "none"
+      this.anim = "none"
     }
   }
 
   setPrintStrayActive(on: boolean): void {
     if (!this.wired) return
     this.printStrayMarks.getSceneObject().enabled = on
-    if (on) this.writeStrayAlpha(this.printStrayMarks, this.currentStrayAlpha())
+    if (on) this.writeAlpha(this.printStrayMarks, this.currentStrayAlpha() * this.landedFactor())
   }
 
   setBlockStrayActive(on: boolean): void {
     if (!this.wired) return
     this.blockStrayMarks.getSceneObject().enabled = on
-    if (on) this.writeStrayAlpha(this.blockStrayMarks, this.currentStrayAlpha())
+    if (on) this.writeAlpha(this.blockStrayMarks, this.currentStrayAlpha())
   }
 
   showGhost(): void {
@@ -160,7 +184,7 @@ export class LastCutPrintSheet extends BaseScriptComponent {
     this.finishedGhost.getSceneObject().enabled = true
     this.ghostElapsed = 0
     this.ghostShowing = true
-    this.writeGhostAlpha(this.ghostAlpha)
+    this.writeAlpha(this.finishedGhost, this.ghostAlpha)
   }
 
   isTestPrintShowing(): boolean {
@@ -175,30 +199,76 @@ export class LastCutPrintSheet extends BaseScriptComponent {
     return this.ghostShowing
   }
 
+  /** 0 while the sheet is on the block, 1 once it lies on the mat. */
+  getTurnProgress(): number {
+    return this.progress
+  }
+
+  /** Block-frame centre of the landed print. */
+  getRestCentreLocal(): vec3 {
+    return new vec3(this.hingeX + this.sheetW / 2, this.restY, 0)
+  }
+
   // ---- Update ----
 
   private onUpdate(): void {
     if (!this.wired) return
     const dt = getDeltaTime()
-    this.updateHinge(dt)
+    this.updateSheet(dt)
     this.updateGhost(dt)
     this.updateStrayPulse(dt)
   }
 
-  private updateHinge(dt: number): void {
-    if (this.animKind === "none") return
+  private updateSheet(dt: number): void {
+    if (this.anim === "none") return
     this.animElapsed += dt
     const t = Math.min(1, Math.max(0, this.animElapsed / this.animDuration))
-    const eased = this.animKind === "peel" ? this.easeOutCubic(t) : this.easeInOutCubic(t)
-    this.phi = this.animFrom + (this.animTo - this.animFrom) * eased
-    this.applyPhi()
+    if (this.anim === "peel") {
+      this.progress = this.animFrom + (this.animTo - this.animFrom) * this.easeInOut(t)
+    } else {
+      this.progress = this.animFrom + (this.animTo - this.animFrom) * this.easeInOut(t)
+      this.setSheetAlpha(1 - t)
+    }
+    this.applySheet()
     if (t >= 1) {
-      const finished = this.animKind
-      this.animKind = "none"
+      const finished = this.anim
+      this.anim = "none"
       if (finished === "fold") {
         this.printHinge.enabled = false
+        this.progress = 0
+        this.setSheetAlpha(1)
       }
     }
+  }
+
+  // Moves every sheet vertex for the current progress. Each point turns about the hinge
+  // line by its own angle: the near-left corner (lead 1) leads, the far side near the
+  // hinge trails, which reads as paper lifted by one corner.
+  private applySheet(): void {
+    const g = this.grid
+    if (!g) return
+    const p = this.progress
+    const k = LEAD_SPREAD
+    const shiftStart = -LastCutLayout.printGap / 2
+    const hy = this.startY + (this.restY - this.startY) * this.smooth(p)
+    const shift = shiftStart * (1 - this.smooth(p))
+    for (let c = 0; c <= g.nz; c++) {
+      const tz = -this.sheetHalfD + (2 * this.sheetHalfD * c) / g.nz
+      const nearness = c / g.nz
+      for (let a = 0; a <= g.nx; a++) {
+        const s = (this.sheetW * a) / g.nx
+        const lead = 0.5 * (a / g.nx) + 0.5 * nearness
+        let q = p * (1 + k) - k * (1 - lead)
+        q = q < 0 ? 0 : q > 1 ? 1 : q
+        const ang = Math.PI * this.smoother(q)
+        const ca = Math.cos(ang)
+        const sa = Math.sin(ang)
+        const x = this.hingeX + shift - s * ca
+        const y = hy + s * sa
+        g.setVertex(a, c, x, y, tz, sa, ca, 0)
+      }
+    }
+    g.commit()
   }
 
   private updateGhost(dt: number): void {
@@ -211,8 +281,9 @@ export class LastCutPrintSheet extends BaseScriptComponent {
     }
     const remaining = this.ghostSeconds - this.ghostElapsed
     const fade = Math.min(LastCutDefaults.ghostFadeSeconds, this.ghostSeconds)
-    const k = fade > 0 && remaining < fade ? Math.max(0, remaining / fade) : 1
-    this.writeGhostAlpha(this.ghostAlpha * k)
+    const kIn = Math.min(1, this.ghostElapsed / 0.25)
+    const kOut = fade > 0 && remaining < fade ? Math.max(0, remaining / fade) : 1
+    this.writeAlpha(this.finishedGhost, this.ghostAlpha * kIn * kOut)
   }
 
   private updateStrayPulse(dt: number): void {
@@ -220,35 +291,43 @@ export class LastCutPrintSheet extends BaseScriptComponent {
     if (!this.ready) return
     const a = this.currentStrayAlpha()
     if (this.printStrayMarks.getSceneObject().enabled) {
-      this.writeStrayAlpha(this.printStrayMarks, a)
+      this.writeAlpha(this.printStrayMarks, a * this.landedFactor() * this.sheetAlpha)
     }
     if (this.blockStrayMarks.getSceneObject().enabled) {
-      this.writeStrayAlpha(this.blockStrayMarks, a)
+      this.writeAlpha(this.blockStrayMarks, a)
     }
   }
 
   // ---- Helpers ----
 
-  private startAnim(kind: HingeAnim, from: number, to: number, seconds: number): void {
-    this.animKind = kind
+  private landedFactor(): number {
+    return Math.max(0, Math.min(1, (this.progress - 0.9) / 0.1))
+  }
+
+  private startAnim(kind: SheetAnim, from: number, to: number, seconds: number): void {
+    this.anim = kind
     this.animFrom = from
     this.animTo = to
     this.animDuration = Math.max(0.01, seconds)
     this.animElapsed = 0
   }
 
-  private applyPhi(): void {
-    this.printHinge
-      .getTransform()
-      .setLocalRotation(quat.fromEulerAngles(-this.phi * MathUtils.DegToRad, 0, 0))
+  private setSheetAlpha(a: number): void {
+    this.sheetAlpha = a
+    if (!this.ready && !this.grid) return
+    this.writeAlpha(this.printFace, a)
+    this.writeAlpha(this.paperBack, a)
   }
 
-  private easeOutCubic(t: number): number {
-    const u = 1 - t
-    return 1 - u * u * u
+  private smooth(t: number): number {
+    return t * t * (3 - 2 * t)
   }
 
-  private easeInOutCubic(t: number): number {
+  private smoother(t: number): number {
+    return t * t * t * (t * (t * 6 - 15) + 10)
+  }
+
+  private easeInOut(t: number): number {
     if (t < 0.5) return 4 * t * t * t
     const u = -2 * t + 2
     return 1 - (u * u * u) / 2
@@ -261,16 +340,11 @@ export class LastCutPrintSheet extends BaseScriptComponent {
     return lo + (hi - lo) * s
   }
 
-  private writeStrayAlpha(visual: RenderMeshVisual, a: number): void {
-    if (!this.ready) return
+  private writeAlpha(visual: RenderMeshVisual, a: number): void {
     const pass = this.passOf(visual)
-    if (pass) pass.baseColor = new vec4(1, 1, 1, a)
-  }
-
-  private writeGhostAlpha(a: number): void {
-    if (!this.ready) return
-    const pass = this.passOf(this.finishedGhost)
-    if (pass) pass.baseColor = new vec4(1, 1, 1, a)
+    if (!pass) return
+    const c = pass.baseColor
+    pass.baseColor = new vec4(c.x, c.y, c.z, a)
   }
 
   private ownMaterial(visual: RenderMeshVisual): void {

@@ -14,9 +14,9 @@ import {Interactable} from "InteractionKit.lspkg/Components/Interaction/Interact
 import WorldCameraFinderProvider from "InteractionKit.lspkg/Providers/CameraProvider/WorldCameraFinderProvider"
 import {LastCutMain} from "../Scripts/LastCutMain"
 
-/** Brush radius from the build spec, in cm. Used only to plan where to tap. */
-export const BRUSH_RADIUS_CM = 0.8
-export const CELL_CM = 0.2
+/** Gouge radius in cm (LastCutCarveController.brushRadiusCm). Used only to plan where to tap. */
+export const BRUSH_RADIUS_CM = 0.6
+export const CELL_CM = 0.1
 
 export class CarveLeafInteractor extends DefaultLeafInteractor {
   private aimPoint: vec3 | null = null
@@ -91,6 +91,18 @@ export async function pressButton(name: string): Promise<void> {
   await sleep(300)
 }
 
+/** The print pixel class that block cell (i, j) prints to (through the Lens's own mirror). */
+export function printClassOfCell(main: LastCutMain, i: number, j: number): number {
+  const p = main.printPixelOf(i, j)
+  return main.getPrintPixelClass(p.px, p.py)
+}
+
+/** The art class at the print pixel that block cell (i, j) prints to. */
+export function artClassOfCell(main: LastCutMain, i: number, j: number): number {
+  const p = main.printPixelOf(i, j)
+  return main.getArtClassAtPrint(p.px, p.py)
+}
+
 export function isEnabledInHierarchy(name: string): boolean {
   const obj = findSceneObjectByName(name)
   return !isNull(obj) && obj.isEnabledInHierarchy
@@ -107,7 +119,7 @@ export async function clearTargets(
   interactor: CarveLeafInteractor,
   surface: Interactable,
   isProtectedColumn: (i: number) => boolean = () => false,
-  maxTaps: number = 400,
+  maxTaps: number = 1200,
 ): Promise<number> {
   const w = main.getGridWidth()
   const h = main.getGridHeight()
@@ -131,9 +143,9 @@ export async function clearTargets(
       for (let i = 0; i < w && best === null; i++) {
         if (!main.isCellTarget(i, j) || main.isCellCarved(i, j)) continue
         if (isProtectedColumn(i)) continue
-        // Candidate centres within 3 cells of (i, j) that still cover it.
-        for (let cj = j - 3; cj <= j + 3; cj++) {
-          for (let ci = i - 3; ci <= i + 3; ci++) {
+        // Candidate centres within 4 cells of (i, j) that still cover it.
+        for (let cj = j - 4; cj <= j + 4; cj++) {
+          for (let ci = i - 4; ci <= i + 4; ci++) {
             if (ci < 0 || cj < 0 || ci >= w || cj >= h) continue
             if ((ci - i) * (ci - i) + (cj - j) * (cj - j) > (rCells - 0.5) * (rCells - 0.5)) continue
             if (!centreAllowed(ci)) continue
@@ -180,10 +192,10 @@ export function countRemaining(
 export const INIT_WAIT_MS = 1500
 export const PEEL_WAIT_MS = 1400
 
-// The "missed ridge": a 1.4 cm wide band of columns across the branch that the
-// first carving pass deliberately leaves standing.
-export const RIDGE_LO = 68
-export const RIDGE_HI = 74
+// The "missed ridge": a 1.2 cm wide band of block columns across the branch that the
+// first carving pass deliberately leaves standing (the branch crosses the whole block).
+export const RIDGE_LO = 118
+export const RIDGE_HI = 129
 export const inRidge = (i: number): boolean => i >= RIDGE_LO && i <= RIDGE_HI
 
 /** Shared setup for criteria 3 and 4: carve colour 1 but leave a ridge standing, then test print. */

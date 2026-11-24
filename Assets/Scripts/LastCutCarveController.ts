@@ -1,12 +1,12 @@
-// LastCutCarveController: component on the CarveSurface SceneObject.
-// Owns: InteractionKit Interactable subscriptions, the ray-to-plane hit in workbench
-// local cm, stroke calls into the bound LastCutCarveState, and the hover cursor ring.
-// Inputs: workbench (block frame, origin at the centre of the block top), cursor
-// (CarveCursor ring object, a direct child of the workbench), cursorVisual
-// (RenderMeshVisual on CarveCursor), brushRadiusCm (gouge radius in cm).
-// Must not: render textures, fold the print, play audio or set status. LastCutMain
-// reacts to onStrokeStart and onCarveChanged. onAwake touches nothing outside this
-// component: all cross-component work happens in the OnStart handler.
+// LastCutCarveController: component on the CarveSurface SceneObject (child of BlockRig).
+// Owns: InteractionKit Interactable subscriptions on the carving area, the ray-to-plane hit
+// in block-frame cm, stroke calls into the bound LastCutCarveState, the hover cursor ring,
+// and feeding the gouge, shavings and scrape (LastCutCarveFX).
+// Inputs: blockFrame (BlockRig: origin at the centre of the carving area, moves when the
+// block is slid or turned), cursor (CarveCursor ring object, child of BlockRig), cursorVisual,
+// fx (LastCutCarveFX), brushRadiusCm (gouge radius in cm).
+// Must not: render textures, fold the print, or set status. LastCutMain reacts to
+// onStrokeStart and onCarveChanged. onAwake touches nothing outside this component.
 
 import { Interactable } from "InteractionKit.lspkg/Components/Interaction/Interactable/Interactable"
 import { InteractorEvent, DragInteractorEvent } from "InteractionKit.lspkg/Core/Interactor/InteractorEvent"
@@ -15,13 +15,14 @@ import Event, { PublicApi } from "InteractionKit.lspkg/Utils/Event"
 import { SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, SURFACE_Y_CM } from "./LastCutArtwork"
 import { LastCutLayout } from "./LastCutSceneContracts"
 import { LastCutCarveState, LastCutStampResult } from "./LastCutCarveState"
-import { LastCutTextures } from "./LastCutTextures"
+import { LastCutCarveFX } from "./LastCutCarveFX"
+import { buildRingXZ } from "./LastCutMeshes"
 
 @component
 export class LastCutCarveController extends BaseScriptComponent {
   @input
-  @hint("LastCutWorkbench: the block frame (its origin is the centre of the block top)")
-  workbench!: SceneObject
+  @hint("BlockRig: the block frame (origin at the centre of the carving area)")
+  blockFrame!: SceneObject
 
   @input
   @hint("CarveCursor ring object")
@@ -32,9 +33,13 @@ export class LastCutCarveController extends BaseScriptComponent {
   cursorVisual!: RenderMeshVisual
 
   @input
+  @hint("LastCutCarveFX: gouge, shavings, scrape")
+  fx!: LastCutCarveFX
+
+  @input
   @widget(new SliderWidget(0.3, 2.0, 0.05))
   @hint("Gouge radius in cm")
-  brushRadiusCm: number = 0.8
+  brushRadiusCm: number = 0.6
 
   private readonly strokeStartEvent: Event<void> = new Event<void>()
   public readonly onStrokeStart: PublicApi<void> = this.strokeStartEvent
@@ -49,16 +54,8 @@ export class LastCutCarveController extends BaseScriptComponent {
   private carvingEnabled: boolean = true
 
   onAwake(): void {
-    if (!this.workbench) {
-      print("LastCutCarveController: workbench not wired")
-      return
-    }
-    if (!this.cursor) {
-      print("LastCutCarveController: cursor not wired")
-      return
-    }
-    if (!this.cursorVisual) {
-      print("LastCutCarveController: cursorVisual not wired")
+    if (!this.blockFrame || !this.cursor || !this.cursorVisual) {
+      print("LastCutCarveController: blockFrame, cursor or cursorVisual not wired")
       return
     }
     this.wired = true
@@ -70,19 +67,16 @@ export class LastCutCarveController extends BaseScriptComponent {
     this.state = state
   }
 
-  // false: ends any active stroke and hides the cursor.
+  // false: ends any active stroke and hides the cursor and gouge.
   setCarvingEnabled(enabled: boolean): void {
     this.carvingEnabled = enabled
     if (!enabled) {
       if (this.strokeActive) {
-        if (this.state) {
-          this.state.endStroke()
-        }
+        if (this.state) this.state.endStroke()
         this.strokeActive = false
       }
-      if (this.cursor) {
-        this.cursor.enabled = false
-      }
+      if (this.cursor) this.cursor.enabled = false
+      if (this.fx) this.fx.setEnabled(false)
     }
   }
 
@@ -91,11 +85,8 @@ export class LastCutCarveController extends BaseScriptComponent {
   }
 
   private onStart(): void {
-    if (!this.wired) {
-      return
-    }
-
-    this.cursorVisual.mesh = LastCutTextures.buildRing(this.brushRadiusCm, LastCutLayout.cursorRingWidthCm)
+    if (!this.wired) return
+    this.cursorVisual.mesh = buildRingXZ(this.brushRadiusCm, LastCutLayout.cursorRingWidthCm)
     this.cursor.enabled = false
 
     this.interactable = this.getSceneObject().getComponent(Interactable.getTypeName())
@@ -103,25 +94,27 @@ export class LastCutCarveController extends BaseScriptComponent {
       print("LastCutCarveController: ERROR no Interactable on " + this.getSceneObject().name + ", carving disabled")
       return
     }
-
     const it = this.interactable
     it.onHoverEnter.add((e: InteractorEvent) => this.handleHover(e))
     it.onHoverUpdate.add((e: InteractorEvent) => this.handleHover(e))
-    it.onHoverExit.add((_e: InteractorEvent) => this.hideCursor())
+    it.onHoverExit.add((e: InteractorEvent) => this.isMine(e) && this.hideCursor())
     it.onTriggerStart.add((e: InteractorEvent) => this.handleTriggerStart(e))
     it.onTriggerUpdate.add((e: InteractorEvent) => this.handleTriggerUpdate(e))
     it.onDragUpdate.add((e: DragInteractorEvent) => this.handleTriggerUpdate(e))
     it.onTriggerEnd.add((e: InteractorEvent) => this.handleTriggerEnd(e))
     it.onTriggerEndOutside.add((e: InteractorEvent) => this.handleTriggerEnd(e))
-    it.onTriggerCanceled.add((_e: InteractorEvent) => this.handleTriggerCanceled())
+    it.onTriggerCanceled.add((e: InteractorEvent) => this.isMine(e) && this.handleTriggerCanceled())
   }
 
-  // Hit point on the carve surface in workbench local cm, or null when off the block.
+  // Only events aimed at the carving area itself (not ones bubbling through it).
+  private isMine(e: InteractorEvent): boolean {
+    return !!e && (!e.target || e.target === this.interactable)
+  }
+
+  // Hit point on the carving plane in block-frame cm, or null when off the carving area.
   private computeHit(interactor: Interactor | null | undefined): vec3 | null {
-    if (!interactor) {
-      return null
-    }
-    const inv = this.workbench.getTransform().getInvertedWorldTransform()
+    if (!interactor) return null
+    const inv = this.blockFrame.getTransform().getInvertedWorldTransform()
 
     // 1. Ray from the interactor intersected with the surface plane (works for the
     //    LEAF test interactor, which keeps targetHitInfo null).
@@ -151,36 +144,35 @@ export class LastCutCarveController extends BaseScriptComponent {
         return new vec3(l.x, SURFACE_Y_CM, l.z)
       }
     }
-
-    // 3. Off the surface.
     return null
   }
 
   private emit(result: LastCutStampResult): void {
-    if (result && result.carved > 0) {
-      this.carveChangedEvent.invoke(result)
-    }
+    if (result && result.carved > 0) this.carveChangedEvent.invoke(result)
   }
 
   private handleTriggerStart(e: InteractorEvent): void {
-    if (!this.state || !this.carvingEnabled) {
-      return
-    }
+    if (!this.isMine(e) || !this.state || !this.carvingEnabled) return
     this.strokeStartEvent.invoke()
     this.strokeActive = true
     const hit = this.computeHit(e.interactor)
+    if (this.fx) this.fx.strokeStart(hit)
     if (hit) {
-      this.emit(this.state.beginStroke(hit.x, hit.z, this.brushRadiusCm))
+      const r = this.state.beginStroke(hit.x, hit.z, this.brushRadiusCm)
+      if (this.fx) this.fx.strokeMove(hit, r.carved)
+      this.emit(r)
+      this.placeCursor(hit)
     }
   }
 
   private handleTriggerUpdate(e: InteractorEvent): void {
-    if (!this.state || !this.carvingEnabled || !this.strokeActive) {
-      return
-    }
+    if (!this.isMine(e) || !this.state || !this.carvingEnabled || !this.strokeActive) return
     const hit = this.computeHit(e.interactor)
     if (hit) {
-      this.emit(this.state.continueStroke(hit.x, hit.z, this.brushRadiusCm))
+      const r = this.state.continueStroke(hit.x, hit.z, this.brushRadiusCm)
+      if (this.fx) this.fx.strokeMove(hit, r.carved)
+      this.emit(r)
+      this.placeCursor(hit)
     } else {
       // Ray left the surface: break the segment. The next valid point stamps a fresh disc.
       this.state.endStroke()
@@ -188,42 +180,48 @@ export class LastCutCarveController extends BaseScriptComponent {
   }
 
   private handleTriggerEnd(e: InteractorEvent): void {
-    if (!this.state || !this.carvingEnabled || !this.strokeActive) {
-      return
-    }
+    if (!this.isMine(e) || !this.state || !this.carvingEnabled || !this.strokeActive) return
     const hit = this.computeHit(e.interactor)
     if (hit) {
-      this.emit(this.state.continueStroke(hit.x, hit.z, this.brushRadiusCm))
+      const r = this.state.continueStroke(hit.x, hit.z, this.brushRadiusCm)
+      if (this.fx) this.fx.strokeMove(hit, r.carved)
+      this.emit(r)
     }
     this.state.endStroke()
     this.strokeActive = false
+    if (this.fx) this.fx.strokeEnd()
   }
 
   private handleTriggerCanceled(): void {
-    if (!this.state || !this.carvingEnabled || !this.strokeActive) {
-      return
-    }
+    if (!this.state || !this.carvingEnabled || !this.strokeActive) return
     this.state.endStroke()
     this.strokeActive = false
+    if (this.fx) this.fx.strokeEnd()
   }
 
   private handleHover(e: InteractorEvent): void {
+    if (!this.isMine(e)) return
     if (!this.carvingEnabled) {
       this.hideCursor()
       return
     }
     const hit = this.computeHit(e.interactor)
     if (hit) {
-      this.cursor.enabled = true
-      this.cursor.getTransform().setLocalPosition(new vec3(hit.x, LastCutLayout.cursorYCm, hit.z))
+      this.placeCursor(hit)
+      if (this.fx && !this.strokeActive) this.fx.hover(hit)
     } else {
       this.hideCursor()
     }
   }
 
-  private hideCursor(): void {
-    if (this.cursor) {
-      this.cursor.enabled = false
-    }
+  private placeCursor(hit: vec3): void {
+    this.cursor.enabled = true
+    this.cursor.getTransform().setLocalPosition(new vec3(hit.x, LastCutLayout.cursorY, hit.z))
+  }
+
+  private hideCursor(): boolean {
+    if (this.cursor) this.cursor.enabled = false
+    if (this.fx && !this.strokeActive) this.fx.hover(null)
+    return true
   }
 }

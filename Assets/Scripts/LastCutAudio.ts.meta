@@ -29,9 +29,12 @@
   ExportUid: 00000000-0000-0000-0000-000000000000
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
+    blockPickUp: false
     colourClearedChime: false
     finalPrintChime: false
     paperPeel: false
+    scrapeLoop: false
+    scrapeVolume: false
     volume: false
   ScriptTypesHidden:
     {}
@@ -45,7 +48,10 @@
     - colourClearedChime: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
       finalPrintChime: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
       paperPeel: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      scrapeLoop: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      blockPickUp: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
       volume: 0.800000
+      scrapeVolume: 0.550000
   ScriptTypes:
     -
       {}
@@ -53,4 +59,7 @@
     - '// @input Asset.AudioTrackAsset colourClearedChime {"hint":"Assets/GeneratedSFX/ColourClearedChime.wav"}'
     - '// @input Asset.AudioTrackAsset finalPrintChime {"hint":"Assets/GeneratedSFX/FinalPrintChime.wav"}'
     - '// @input Asset.AudioTrackAsset paperPeel {"hint":"Assets/GeneratedSFX/PaperPeel.wav"}'
+    - '// @input Asset.AudioTrackAsset scrapeLoop {"hint":"Assets/GeneratedSFX/LinoScrapeLoop.wav"}'
+    - '// @input Asset.AudioTrackAsset blockPickUp {"hint":"Assets/GeneratedSFX/BlockPickUp.wav"}'
     - '// @input float volume = 0.8 {"widget":"slider", "min":0, "max":1, "step":0.05}'
+    - '// @input float scrapeVolume = 0.55 {"hint":"Loudness of the carving scrape at full speed", "widget":"slider", "min":0, "max":1, "step":0.05}'

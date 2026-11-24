@@ -15,6 +15,7 @@ import {
   inRidge,
   isEnabledInHierarchy,
   pressButton,
+  printClassOfCell,
 } from "./LastCutLeafHelpers"
 
 /** Criterion 3: the test print matches what is carved; a missed ridge is a stray mark that also pulses on the block. */
@@ -35,7 +36,8 @@ export class C3TestPrintShowsMissedRidge extends Scenario {
     expect(isEnabledInHierarchy("PrintStrayMarks")).toBe(true)
     expect(isEnabledInHierarchy("BlockStrayMarks")).toBe(true)
 
-    // The print matches the block, cell by cell: uncarved prints orange, carved prints paper.
+    // The print matches the block, cell by cell, through the left-right mirror:
+    // uncarved prints orange, carved prints paper.
     const w = main.getGridWidth()
     const h = main.getGridHeight()
     let mismatch = 0
@@ -43,7 +45,7 @@ export class C3TestPrintShowsMissedRidge extends Scenario {
     for (let j = 0; j < h; j++) {
       for (let i = 0; i < w; i++) {
         const expected = main.isCellCarved(i, j) ? 0 : 1
-        const got = main.getPrintPixelClass(i, h - 1 - j)
+        const got = printClassOfCell(main, i, j)
         if (got !== expected) mismatch++
         if (inRidge(i) && main.isCellTarget(i, j) && !main.isCellCarved(i, j) && got === 1) strayInkInRidge++
       }

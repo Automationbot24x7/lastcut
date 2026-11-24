@@ -29,10 +29,11 @@
   ExportUid: 00000000-0000-0000-0000-000000000000
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
+    blockFrame: false
     brushRadiusCm: false
     cursor: false
     cursorVisual: false
-    workbench: false
+    fx: false
   ScriptTypesHidden:
     {}
   ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
@@ -42,15 +43,17 @@
   Attachments:
     []
   DefaultScriptInputs:
-    - workbench: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+    - blockFrame: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
       cursor: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
       cursorVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      fx: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
       brushRadiusCm: 0.800000
   ScriptTypes:
     -
       {}
   InputLines:
-    - '// @input SceneObject workbench {"hint":"LastCutWorkbench: the block frame (its origin is the centre of the block top)"}'
+    - '// @input SceneObject blockFrame {"hint":"BlockRig: the block frame (origin at the centre of the carving area)"}'
     - '// @input SceneObject cursor {"hint":"CarveCursor ring object"}'
     - '// @input Component.RenderMeshVisual cursorVisual {"hint":"RenderMeshVisual on CarveCursor"}'
-    - '// @input float brushRadiusCm = 0.8 {"hint":"Gouge radius in cm", "widget":"slider", "min":0.3, "max":2, "step":0.05}'
+    - '// @input AssignableType_1 fx {"hint":"LastCutCarveFX: gouge, shavings, scrape"}'
+    - '// @input float brushRadiusCm = 0.6 {"hint":"Gouge radius in cm", "widget":"slider", "min":0.3, "max":2, "step":0.05}'

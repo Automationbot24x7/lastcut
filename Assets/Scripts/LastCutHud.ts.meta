@@ -1,0 +1,56 @@
+- !<AssetImportMetadata/b790dea3-99be-426b-9002-fb452f705366>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> d0fab9bf-9fcd-4711-8c65-235b89f5a3f1
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> d0fab9bf-9fcd-4711-8c65-235b89f5a3f1
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 1308f493-939d-4f74-aa17-e19cdac2dcc2
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/1308f493-939d-4f74-aa17-e19cdac2dcc2>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 3e6ada89-f38d-46c1-960e-21af56d26ae3
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    flatMaterial: false
+    hintRoot: false
+    hintSize: false
+    labelSize: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - flatMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      hintRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      labelSize: !<float> 24.000000
+      hintSize: !<float> 26.000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input Asset.Material flatMaterial {"hint":"Opaque unlit material, cloned for each part"}'
+    - '// @input SceneObject hintRoot {"hint":"FirstUseHint object (child of BlockRig)"}'
+    - '// @input float labelSize = 32 {"widget":"slider", "min":10, "max":40, "step":0.5}'
+    - '// @input float hintSize = 34 {"widget":"slider", "min":10, "max":40, "step":0.5}'

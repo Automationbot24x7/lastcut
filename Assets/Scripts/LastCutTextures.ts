@@ -1,68 +1,88 @@
 // LastCutTextures: plain module (not a component).
-// Owns: the colour palette, the five 100 x 75 RGBA procedural textures in print space
-// (block, blockStray, print, printStray, ghost), the single print texel helper,
-// deterministic per-cell carve noise and ink speckle, stray dilation, and the two
-// MeshBuilder meshes (shared sheet quad, ring annulus).
+// Owns: the colour palette and the procedural textures:
+//   carve       block space, 400 x 300, the carved recesses (alpha) or the ink flash (opaque)
+//   blockStray  block space, 400 x 300, pulsing outline around missed areas (alpha)
+//   print       paper, 432 x 332 (20 x 15 cm picture plus the 0.8 cm paper margin), opaque
+//   printStray  picture area, 400 x 300, outline around stray ink (alpha)
+//   ghost       paper, 432 x 332, the finished picture as planned
+//   palette     8 x 1 flat colours for the block body, gouge and shavings (nearest filtering)
+// Every texel is 0.5 mm: two per 1 mm carve cell. Edges are drawn from a softened copy of the
+// cell grid (3 x 3 box blur, bilinear sampled, then a narrow smoothstep), so cuts and ink
+// read as smooth curves instead of square cells.
 // @inputs: none.
 // Must not: decide game state, hold timers, find scene objects, or re-derive the mirror
-// (block cells are always looked up through getMirrorTable()).
-// Size reason: deliberately large, five texture renderers and two mesh builders share
-// one palette, one texel helper and one noise function.
+// (callers pass grids already in the space each texture uses).
+// Size reason: deliberately large, six renderers share one palette, one sampler and one
+// set of noise tables.
 
-import {
-    GRID_W,
-    GRID_H,
-    GRID_CELLS,
-    SURFACE_HALF_W_CM,
-    SURFACE_HALF_D_CM,
-    ArtClass,
-    getMirrorTable,
-    GUIDE_EDGE,
-    GUIDE_OUTSIDE,
-} from "./LastCutArtwork";
-import { LastCutDefaults } from "./LastCutSceneContracts";
-import type { LastCutCarveState } from "./LastCutCarveState";
+import { GRID_W, GRID_H, GRID_CELLS, ArtClass } from "./LastCutArtwork";
 
 export interface LastCutPalette {
     paper: vec3;
     orange: vec3;
     violet: vec3;
-    guide: vec3;
-    lino: vec3;
-    cutLino: vec3;
+    cut: vec3;
     stray: vec3;
 }
 
 export function defaultLastCutPalette(): LastCutPalette {
     return {
-        paper: new vec3(0.10, 0.10, 0.14),
-        orange: new vec3(1.0, 0.55, 0.12),
-        violet: new vec3(0.62, 0.38, 1.0),
-        guide: new vec3(0.35, 1.0, 0.95),
-        lino: new vec3(0.50, 0.44, 0.40),
-        cutLino: new vec3(0.80, 0.70, 0.55),
-        stray: new vec3(1.0, 0.95, 0.85),
+        paper: new vec3(0.105, 0.105, 0.15),
+        orange: new vec3(1.0, 0.56, 0.12),
+        violet: new vec3(0.63, 0.4, 1.0),
+        cut: new vec3(0.43, 0.49, 0.42),
+        stray: new vec3(1.0, 0.24, 0.58),
     };
 }
 
-// THE texel helper. setPixels row 0 is the bottom (v = 0), so print row py (0 = top)
-// lands in data row GRID_H - 1 - py. Returns the byte offset of the RGBA texel.
-export function printTexelOffset(px: number, py: number): number {
-    return ((GRID_H - 1 - py) * GRID_W + px) * 4;
+/** Carve-area textures: 2 texels per cell. */
+export const TEX_W = GRID_W * 2;
+export const TEX_H = GRID_H * 2;
+/** Paper textures: the picture plus a 16 texel (0.8 cm) margin each side. */
+export const PRINT_MARGIN_TX = 16;
+export const PRINT_TEX_W = TEX_W + 2 * PRINT_MARGIN_TX;
+export const PRINT_TEX_H = TEX_H + 2 * PRINT_MARGIN_TX;
+
+/** Palette texture slots (u = (slot + 0.5) / PALETTE_SLOTS). */
+export const PaletteSlot = {
+    bevel: 0,
+    side: 1,
+    sideDark: 2,
+    wood: 3,
+    woodDark: 4,
+    steel: 5,
+    brass: 6,
+    shavingUnder: 7,
+};
+export const PALETTE_SLOTS = 8;
+
+const PALETTE_RGB: number[][] = [
+    [0.80, 0.85, 0.78], // bevel, lit
+    [0.62, 0.67, 0.60], // block side
+    [0.50, 0.55, 0.49], // block side away from the light
+    [0.86, 0.62, 0.38], // beech handle
+    [0.68, 0.45, 0.26], // handle shade
+    [0.86, 0.88, 0.92], // steel blade
+    [0.95, 0.78, 0.40], // brass ferrule
+    [0.62, 0.56, 0.44], // hessian-backed underside of a shaving
+];
+
+const RING_LO = 2.2; // outline ring: cells from the stray edge
+const RING_HI = 4.2;
+const RING_SEARCH = 6;
+
+function toByte(c: number): number {
+    const v = Math.round(c * 255);
+    return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
-// Noise salts: one table per purpose so carve grain and ink speckle never correlate.
-const SALT_CARVE = 101;
-const SALT_INK = 211;
-const SALT_SPECKLE = 307;
+function smoothstep(a: number, b: number, x: number): number {
+    const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a);
+    return t * t * (3 - 2 * t);
+}
 
-const STRAY_CORE_ALPHA = 255;
-const STRAY_RING_ALPHA = 170;
-const RING_SEGMENTS = 48;
-
-// Deterministic integer hash per (x, y, salt) returning [0, 1). Never Math.random,
-// so rebuilding a texture does not shimmer.
-function hashNoise(x: number, y: number, salt: number): number {
+// Deterministic hash noise in [0, 1). Never Math.random, so rebuilding does not shimmer.
+function hash2(x: number, y: number, salt: number): number {
     let h = Math.imul((x | 0) + 1, 0x27d4eb2d) ^ Math.imul((y | 0) + 1, 0x165667b1) ^ Math.imul(salt | 0, 0x9e3779b1);
     h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
     h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
@@ -70,373 +90,401 @@ function hashNoise(x: number, y: number, salt: number): number {
     return (h >>> 0) / 4294967296;
 }
 
-function buildNoiseTable(salt: number): Float32Array {
-    const table = new Float32Array(GRID_CELLS);
-    for (let py = 0; py < GRID_H; py++) {
-        for (let px = 0; px < GRID_W; px++) {
-            table[py * GRID_W + px] = hashNoise(px, py, salt);
+// Smooth value noise (bilinear lattice) at a given cell size, summed over octaves, in [-0.5, 0.5].
+function buildSmoothNoise(w: number, h: number, cells: number[], weights: number[], salt: number): Float32Array {
+    const out = new Float32Array(w * h);
+    for (let o = 0; o < cells.length; o++) {
+        const c = cells[o];
+        const wt = weights[o];
+        for (let y = 0; y < h; y++) {
+            const fy = y / c;
+            const y0 = Math.floor(fy);
+            const ty = fy - y0;
+            const sy = ty * ty * (3 - 2 * ty);
+            for (let x = 0; x < w; x++) {
+                const fx = x / c;
+                const x0 = Math.floor(fx);
+                const tx = fx - x0;
+                const sx = tx * tx * (3 - 2 * tx);
+                const a = hash2(x0, y0, salt + o);
+                const b = hash2(x0 + 1, y0, salt + o);
+                const cc = hash2(x0, y0 + 1, salt + o);
+                const d = hash2(x0 + 1, y0 + 1, salt + o);
+                const v = a + (b - a) * sx + (cc - a) * sy + (a - b - cc + d) * sx * sy;
+                out[y * w + x] += (v - 0.5) * wt;
+            }
         }
     }
-    return table;
+    return out;
 }
 
-function toByte(c: number): number {
-    const v = Math.round(c * 255);
-    return v < 0 ? 0 : v > 255 ? 255 : v;
-}
+/**
+ * A softened copy of a 0/1 cell grid: each cell holds the 3 x 3 box sum (0..9).
+ * Sampling it bilinearly and thresholding at half gives smooth contours.
+ */
+class SoftGrid {
+    readonly sum: Uint8Array = new Uint8Array(GRID_CELLS);
 
-// Writes colour c scaled by s.
-function putScaled(data: Uint8Array, off: number, c: vec3, s: number, a: number): void {
-    data[off] = toByte(c.x * s);
-    data[off + 1] = toByte(c.y * s);
-    data[off + 2] = toByte(c.z * s);
-    data[off + 3] = a;
-}
-
-// Writes mix(a, b, t) = a + (b - a) * t.
-function putMix(data: Uint8Array, off: number, a: vec3, b: vec3, t: number, alpha: number): void {
-    data[off] = toByte(a.x + (b.x - a.x) * t);
-    data[off + 1] = toByte(a.y + (b.y - a.y) * t);
-    data[off + 2] = toByte(a.z + (b.z - a.z) * t);
-    data[off + 3] = alpha;
-}
-
-function fillSolid(data: Uint8Array, c: vec3 | null, a: number): void {
-    if (c === null) {
-        data.fill(0);
-        return;
+    rebuild(src: Uint8Array | null, i0: number, i1: number, j0: number, j1: number): void {
+        const a = Math.max(0, i0);
+        const b = Math.min(GRID_W - 1, i1);
+        const c = Math.max(0, j0);
+        const d = Math.min(GRID_H - 1, j1);
+        for (let j = c; j <= d; j++) {
+            for (let i = a; i <= b; i++) {
+                let s = 0;
+                if (src !== null) {
+                    for (let dj = -1; dj <= 1; dj++) {
+                        const jj = j + dj < 0 ? 0 : j + dj >= GRID_H ? GRID_H - 1 : j + dj;
+                        const row = jj * GRID_W;
+                        for (let di = -1; di <= 1; di++) {
+                            const ii = i + di < 0 ? 0 : i + di >= GRID_W ? GRID_W - 1 : i + di;
+                            s += src[row + ii];
+                        }
+                    }
+                }
+                this.sum[j * GRID_W + i] = s;
+            }
+        }
     }
-    const r = toByte(c.x);
-    const g = toByte(c.y);
-    const b = toByte(c.z);
-    for (let off = 0; off < data.length; off += 4) {
-        data[off] = r;
-        data[off + 1] = g;
-        data[off + 2] = b;
-        data[off + 3] = a;
+
+    rebuildAll(src: Uint8Array | null): void {
+        this.rebuild(src, 0, GRID_W - 1, 0, GRID_H - 1);
+    }
+
+    /** Bilinear sample at continuous cell coords (cell centres on integers), 0..1. */
+    sample(gx: number, gy: number): number {
+        let x0 = Math.floor(gx);
+        let y0 = Math.floor(gy);
+        const tx = gx - x0;
+        const ty = gy - y0;
+        let x1 = x0 + 1;
+        let y1 = y0 + 1;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > GRID_W - 1) x1 = GRID_W - 1;
+        if (y1 > GRID_H - 1) y1 = GRID_H - 1;
+        if (x0 > GRID_W - 1) x0 = GRID_W - 1;
+        if (y0 > GRID_H - 1) y0 = GRID_H - 1;
+        const s = this.sum;
+        const a = s[y0 * GRID_W + x0];
+        const b = s[y0 * GRID_W + x1];
+        const c = s[y1 * GRID_W + x0];
+        const d = s[y1 * GRID_W + x1];
+        return (a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty) / 9;
     }
 }
 
 function hasCells(arr: Uint8Array | null | undefined, what: string): boolean {
     if (!arr || arr.length < GRID_CELLS) {
-        print("[LastCutTextures] " + what + " needs " + GRID_CELLS + " print-space entries, got " + (arr ? arr.length : "none") + ". Skipped.");
+        print("[LastCutTextures] " + what + " needs " + GRID_CELLS + " cells, got " + (arr ? arr.length : "none") + ". Skipped.");
         return false;
     }
     return true;
 }
 
-function newSheetBuilder(): MeshBuilder {
-    const builder = new MeshBuilder([
-        { name: "position", components: 3 },
-        { name: "normal", components: 3, normalized: true },
-        { name: "texture0", components: 2 },
-    ]);
-    builder.topology = MeshTopology.Triangles;
-    builder.indexType = MeshIndexType.UInt16;
-    return builder;
+function makeTexture(w: number, h: number): { tex: Texture; provider: ProceduralTextureProvider; data: Uint8Array } {
+    const tex = ProceduralTextureProvider.createWithFormat(w, h, TextureFormat.RGBA8Unorm);
+    const provider = tex.control as ProceduralTextureProvider;
+    const data = new Uint8Array(w * h * 4);
+    provider.setPixels(0, 0, w, h, data);
+    return { tex: tex, provider: provider, data: data };
 }
 
 export class LastCutTextures {
-    readonly blockTexture: Texture;
+    readonly carveTexture: Texture;
     readonly blockStrayTexture: Texture;
     readonly printTexture: Texture;
     readonly printStrayTexture: Texture;
     readonly ghostTexture: Texture;
-
-    private static sheetQuadMesh: RenderMesh | null = null;
+    readonly paletteTexture: Texture;
 
     private readonly palette: LastCutPalette;
 
-    private readonly blockProvider: ProceduralTextureProvider;
+    private readonly carveProvider: ProceduralTextureProvider;
     private readonly blockStrayProvider: ProceduralTextureProvider;
     private readonly printProvider: ProceduralTextureProvider;
     private readonly printStrayProvider: ProceduralTextureProvider;
     private readonly ghostProvider: ProceduralTextureProvider;
 
-    private readonly blockData: Uint8Array;
+    private readonly carveData: Uint8Array;
     private readonly blockStrayData: Uint8Array;
     private readonly printData: Uint8Array;
     private readonly printStrayData: Uint8Array;
     private readonly ghostData: Uint8Array;
+    private scratch: Uint8Array = new Uint8Array(64 * 64 * 4);
 
-    // Scratch for stray dilation: 0 none, 1 dilated ring, 2 core.
-    private readonly strayLevel: Uint8Array;
+    private readonly carvedSoft = new SoftGrid();
+    private readonly orangeSoft = new SoftGrid();
+    private readonly violetSoft = new SoftGrid();
+    private readonly ringScratch: Float32Array = new Float32Array(GRID_CELLS);
 
-    private readonly noiseCarve: Float32Array;
-    private readonly noiseInk: Float32Array;
-    private readonly noiseSpeckle: Float32Array;
+    private readonly cutNoise: Float32Array;
+    private readonly paperNoise: Float32Array;
+    private readonly inkNoise: Float32Array;
 
     constructor(palette: LastCutPalette) {
         this.palette = palette;
+        this.cutNoise = buildSmoothNoise(TEX_W, TEX_H, [3, 11], [0.6, 0.4], 101);
+        this.paperNoise = buildSmoothNoise(PRINT_TEX_W, PRINT_TEX_H, [1.5, 5, 40], [0.45, 0.35, 0.2], 211);
+        this.inkNoise = buildSmoothNoise(PRINT_TEX_W, PRINT_TEX_H, [9, 60], [0.5, 0.5], 307);
 
-        this.noiseCarve = buildNoiseTable(SALT_CARVE);
-        this.noiseInk = buildNoiseTable(SALT_INK);
-        this.noiseSpeckle = buildNoiseTable(SALT_SPECKLE);
-        this.strayLevel = new Uint8Array(GRID_CELLS);
+        const carve = makeTexture(TEX_W, TEX_H);
+        this.carveTexture = carve.tex;
+        this.carveProvider = carve.provider;
+        this.carveData = carve.data;
 
-        this.blockTexture = ProceduralTextureProvider.createWithFormat(GRID_W, GRID_H, TextureFormat.RGBA8Unorm);
-        this.blockStrayTexture = ProceduralTextureProvider.createWithFormat(GRID_W, GRID_H, TextureFormat.RGBA8Unorm);
-        this.printTexture = ProceduralTextureProvider.createWithFormat(GRID_W, GRID_H, TextureFormat.RGBA8Unorm);
-        this.printStrayTexture = ProceduralTextureProvider.createWithFormat(GRID_W, GRID_H, TextureFormat.RGBA8Unorm);
-        this.ghostTexture = ProceduralTextureProvider.createWithFormat(GRID_W, GRID_H, TextureFormat.RGBA8Unorm);
+        const bs = makeTexture(TEX_W, TEX_H);
+        this.blockStrayTexture = bs.tex;
+        this.blockStrayProvider = bs.provider;
+        this.blockStrayData = bs.data;
 
-        this.blockProvider = this.blockTexture.control as ProceduralTextureProvider;
-        this.blockStrayProvider = this.blockStrayTexture.control as ProceduralTextureProvider;
-        this.printProvider = this.printTexture.control as ProceduralTextureProvider;
-        this.printStrayProvider = this.printStrayTexture.control as ProceduralTextureProvider;
-        this.ghostProvider = this.ghostTexture.control as ProceduralTextureProvider;
+        const pr = makeTexture(PRINT_TEX_W, PRINT_TEX_H);
+        this.printTexture = pr.tex;
+        this.printProvider = pr.provider;
+        this.printData = pr.data;
 
-        this.blockData = new Uint8Array(GRID_CELLS * 4);
-        this.blockStrayData = new Uint8Array(GRID_CELLS * 4);
-        this.printData = new Uint8Array(GRID_CELLS * 4);
-        this.printStrayData = new Uint8Array(GRID_CELLS * 4);
-        this.ghostData = new Uint8Array(GRID_CELLS * 4);
+        const ps = makeTexture(TEX_W, TEX_H);
+        this.printStrayTexture = ps.tex;
+        this.printStrayProvider = ps.provider;
+        this.printStrayData = ps.data;
 
-        fillSolid(this.blockData, palette.lino, 255);
-        fillSolid(this.blockStrayData, null, 0);
-        fillSolid(this.printData, palette.paper, 255);
-        fillSolid(this.printStrayData, null, 0);
-        fillSolid(this.ghostData, palette.paper, 255);
+        const gh = makeTexture(PRINT_TEX_W, PRINT_TEX_H);
+        this.ghostTexture = gh.tex;
+        this.ghostProvider = gh.provider;
+        this.ghostData = gh.data;
 
-        this.blockProvider.setPixels(0, 0, GRID_W, GRID_H, this.blockData);
-        this.blockStrayProvider.setPixels(0, 0, GRID_W, GRID_H, this.blockStrayData);
-        this.printProvider.setPixels(0, 0, GRID_W, GRID_H, this.printData);
-        this.printStrayProvider.setPixels(0, 0, GRID_W, GRID_H, this.printStrayData);
-        this.ghostProvider.setPixels(0, 0, GRID_W, GRID_H, this.ghostData);
+        const pal = makeTexture(PALETTE_SLOTS, 1);
+        this.paletteTexture = pal.tex;
+        for (let k = 0; k < PALETTE_SLOTS; k++) {
+            pal.data[k * 4] = toByte(PALETTE_RGB[k][0]);
+            pal.data[k * 4 + 1] = toByte(PALETTE_RGB[k][1]);
+            pal.data[k * 4 + 2] = toByte(PALETTE_RGB[k][2]);
+            pal.data[k * 4 + 3] = 255;
+        }
+        pal.provider.setPixels(0, 0, PALETTE_SLOTS, 1, pal.data);
+
+        this.renderPrint({ orange: null, violet: null });
     }
 
-    // Block surface in print space. Each print pixel looks up its block cell through the
-    // mirror table. inkFlash != null shows the "print this colour" flash and ignores the guide.
-    renderBlock(state: LastCutCarveState, guide: Uint8Array | null, inkFlash: vec3 | null): void {
-        if (!state) {
-            print("[LastCutTextures] renderBlock needs a carve state. Skipped.");
-            return;
-        }
-        if (guide !== null && !hasCells(guide, "renderBlock guide")) {
-            return;
-        }
-        const table = getMirrorTable();
-        const pal = this.palette;
-        const data = this.blockData;
-        const noise = this.noiseCarve;
+    // ---- Carve overlay (block space) ----
 
-        for (let py = 0; py < GRID_H; py++) {
-            for (let px = 0; px < GRID_W; px++) {
-                const p = py * GRID_W + px;
-                const b = table[p];
-                const i = b % GRID_W;
-                const j = Math.floor(b / GRID_W);
-                const carved = state.isCarved(i, j);
-                const n = noise[p];
-                const off = printTexelOffset(px, py);
-
+    /**
+     * Redraws the carved recesses. carved is BLOCK indexed (1 = carved). rect limits the
+     * work to the cells carved since the last call (null redraws everything). inkFlash
+     * paints every uncarved spot in that ink (the "Print this colour" moment).
+     */
+    renderCarve(
+        carved: Uint8Array,
+        rect: { i0: number; i1: number; j0: number; j1: number } | null,
+        inkFlash: vec3 | null
+    ): void {
+        if (!hasCells(carved, "renderCarve")) return;
+        let i0 = 0, i1 = GRID_W - 1, j0 = 0, j1 = GRID_H - 1;
+        if (rect !== null && inkFlash === null) {
+            i0 = Math.max(0, rect.i0 - 2);
+            i1 = Math.min(GRID_W - 1, rect.i1 + 2);
+            j0 = Math.max(0, rect.j0 - 2);
+            j1 = Math.min(GRID_H - 1, rect.j1 + 2);
+            this.carvedSoft.rebuild(carved, i0 - 1, i1 + 1, j0 - 1, j1 + 1);
+        } else {
+            this.carvedSoft.rebuildAll(carved);
+        }
+        // Texel bounds. Block texture rows: row 0 is the near edge (v = 0), so cell row j
+        // (from the far edge) covers texture rows TEX_H - 2j - 2 and TEX_H - 2j - 1.
+        const tx0 = i0 * 2;
+        const tx1 = i1 * 2 + 1;
+        const r0 = TEX_H - 2 * j1 - 2;
+        const r1 = TEX_H - 2 * j0 - 1;
+        const cut = this.palette.cut;
+        const soft = this.carvedSoft;
+        const data = this.carveData;
+        const noise = this.cutNoise;
+        const k = 0.7071;
+        for (let row = r0; row <= r1; row++) {
+            const gy = (TEX_H - 1 - row) * 0.5 - 0.25;
+            for (let tx = tx0; tx <= tx1; tx++) {
+                const gx = tx * 0.5 - 0.25;
+                const f = soft.sample(gx, gy);
+                const cov = smoothstep(0.36, 0.64, f);
+                const off = (row * TEX_W + tx) * 4;
                 if (inkFlash !== null) {
-                    if (carved) {
-                        putScaled(data, off, pal.cutLino, 0.9 + 0.2 * n, 255);
-                    } else {
-                        putScaled(data, off, inkFlash, 0.85 + 0.15 * n, 255);
-                    }
+                    const n = 1 + 0.05 * noise[row * TEX_W + tx];
+                    const cr = cut.x * n, cg = cut.y * n, cb = cut.z * n;
+                    data[off] = toByte(inkFlash.x + (cr - inkFlash.x) * cov);
+                    data[off + 1] = toByte(inkFlash.y + (cg - inkFlash.y) * cov);
+                    data[off + 2] = toByte(inkFlash.z + (cb - inkFlash.z) * cov);
+                    data[off + 3] = 255;
                     continue;
                 }
-
-                if (guide !== null) {
-                    const g = guide[p];
-                    if (g === GUIDE_EDGE) {
-                        if (!carved) {
-                            putScaled(data, off, pal.guide, 1, 255);
-                            continue;
-                        }
-                    } else if (g === GUIDE_OUTSIDE) {
-                        if (!carved) {
-                            putScaled(data, off, pal.guide, 1, 255);
-                        } else {
-                            putMix(data, off, pal.cutLino, pal.guide, 0.5, 255);
-                        }
-                        continue;
-                    } else if (g === 0 && !carved && state.isTarget(i, j)) {
-                        const t = (px + py) % 4 === 0 ? 0.45 : 0.18;
-                        putMix(data, off, pal.lino, pal.guide, t, 255);
-                        continue;
-                    }
+                if (cov <= 0) {
+                    data[off] = 0;
+                    data[off + 1] = 0;
+                    data[off + 2] = 0;
+                    data[off + 3] = 0;
+                    continue;
                 }
-
-                if (carved) {
-                    putScaled(data, off, pal.cutLino, 0.9 + 0.2 * n, 255);
-                } else {
-                    putScaled(data, off, pal.lino, 0.95 + 0.1 * n, 255);
-                }
+                // Light from the far left: walls facing it brighten, walls facing away darken.
+                const dx = soft.sample(gx + 0.75, gy) - soft.sample(gx - 0.75, gy);
+                const dz = soft.sample(gx, gy + 0.75) - soft.sample(gx, gy - 0.75);
+                const lit = -(dx + dz) * k;
+                const shade = (0.92 + 0.1 * noise[row * TEX_W + tx]) * (1 + 0.55 * lit);
+                data[off] = toByte(cut.x * shade);
+                data[off + 1] = toByte(cut.y * shade);
+                data[off + 2] = toByte(cut.z * shade);
+                data[off + 3] = toByte(cov);
             }
         }
-        this.blockProvider.setPixels(0, 0, GRID_W, GRID_H, data);
+        this.uploadRect(this.carveProvider, data, TEX_W, tx0, r0, tx1 - tx0 + 1, r1 - r0 + 1);
     }
 
+    // ---- Stray outlines ----
+
+    /** Pulsing outline (and a faint fill) around missed spots on the block. mask is BLOCK indexed. */
     renderBlockStray(mask: Uint8Array): void {
-        if (!hasCells(mask, "renderBlockStray mask")) {
-            return;
-        }
-        this.writeStray(mask, this.blockStrayData);
-        this.blockStrayProvider.setPixels(0, 0, GRID_W, GRID_H, this.blockStrayData);
+        if (!hasCells(mask, "renderBlockStray")) return;
+        this.writeStrayRing(mask, this.blockStrayData, false);
+        this.blockStrayProvider.setPixels(0, 0, TEX_W, TEX_H, this.blockStrayData);
     }
 
-    renderPrint(classes: Uint8Array): void {
-        if (!hasCells(classes, "renderPrint classes")) {
-            return;
-        }
-        this.writeClasses(classes, this.printData, true);
-        this.printProvider.setPixels(0, 0, GRID_W, GRID_H, this.printData);
-    }
-
+    /** The same outline on the print, around the stray ink. mask is PRINT indexed. */
     renderPrintStray(mask: Uint8Array): void {
-        if (!hasCells(mask, "renderPrintStray mask")) {
-            return;
-        }
-        this.writeStray(mask, this.printStrayData);
-        this.printStrayProvider.setPixels(0, 0, GRID_W, GRID_H, this.printStrayData);
+        if (!hasCells(mask, "renderPrintStray")) return;
+        this.writeStrayRing(mask, this.printStrayData, true);
+        this.printStrayProvider.setPixels(0, 0, TEX_W, TEX_H, this.printStrayData);
     }
 
-    // Clean ideal picture: same class colouring as the print, no speckle.
+    // ---- Prints ----
+
+    /** Inks a print: orange first, violet on top, on dark paper. Layers are PRINT indexed. */
+    renderPrint(layers: { orange: Uint8Array | null; violet: Uint8Array | null }): void {
+        this.writePrint(layers.orange, layers.violet, this.printData);
+        this.printProvider.setPixels(0, 0, PRINT_TEX_W, PRINT_TEX_H, this.printData);
+    }
+
+    /** The finished picture as planned, from the art classes (PRINT indexed). */
     renderGhost(art: Uint8Array): void {
-        if (!hasCells(art, "renderGhost art")) {
+        if (!hasCells(art, "renderGhost")) return;
+        const orange = new Uint8Array(GRID_CELLS);
+        const violet = new Uint8Array(GRID_CELLS);
+        for (let p = 0; p < GRID_CELLS; p++) {
+            orange[p] = art[p] !== ArtClass.Paper ? 1 : 0;
+            violet[p] = art[p] === ArtClass.Violet ? 1 : 0;
+        }
+        this.writePrint(orange, violet, this.ghostData);
+        this.ghostProvider.setPixels(0, 0, PRINT_TEX_W, PRINT_TEX_H, this.ghostData);
+    }
+
+    // ---- Internals ----
+
+    private writePrint(orange: Uint8Array | null, violet: Uint8Array | null, data: Uint8Array): void {
+        const pal = this.palette;
+        this.orangeSoft.rebuildAll(orange);
+        this.violetSoft.rebuildAll(violet);
+        const hasO = orange !== null;
+        const hasV = violet !== null;
+        const pn = this.paperNoise;
+        const inkN = this.inkNoise;
+        for (let row = 0; row < PRINT_TEX_H; row++) {
+            const rowTop = PRINT_TEX_H - 1 - row;
+            const py = rowTop - PRINT_MARGIN_TX;
+            const gy = py * 0.5 - 0.25;
+            for (let tx = 0; tx < PRINT_TEX_W; tx++) {
+                const idx = row * PRINT_TEX_W + tx;
+                const off = idx * 4;
+                // Paper with a soft fibre grain.
+                const g = 1 + 0.34 * pn[idx];
+                let r = pal.paper.x * g;
+                let gg = pal.paper.y * g;
+                let b = pal.paper.z * g;
+                const px = tx - PRINT_MARGIN_TX;
+                if (px >= 0 && px < TEX_W && py >= 0 && py < TEX_H) {
+                    const gx = px * 0.5 - 0.25;
+                    const ink = 0.97 + 0.05 * inkN[idx] + 0.03 * pn[idx];
+                    if (hasO) {
+                        const o = smoothstep(0.36, 0.64, this.orangeSoft.sample(gx, gy));
+                        if (o > 0) {
+                            r += (pal.orange.x * ink - r) * o;
+                            gg += (pal.orange.y * ink - gg) * o;
+                            b += (pal.orange.z * ink - b) * o;
+                        }
+                    }
+                    if (hasV) {
+                        const v = smoothstep(0.36, 0.64, this.violetSoft.sample(gx, gy));
+                        if (v > 0) {
+                            r += (pal.violet.x * ink - r) * v;
+                            gg += (pal.violet.y * ink - gg) * v;
+                            b += (pal.violet.z * ink - b) * v;
+                        }
+                    }
+                }
+                data[off] = toByte(r);
+                data[off + 1] = toByte(gg);
+                data[off + 2] = toByte(b);
+                data[off + 3] = 255;
+            }
+        }
+    }
+
+    // Ring of cells RING_LO..RING_HI away from the mask, rendered smooth, plus a faint fill.
+    // printSpace: texture row 0 is the bottom of the picture (py = GRID_H - 1); block space
+    // uses the same row order (row 0 = near edge = j = GRID_H - 1), so both map alike.
+    private writeStrayRing(mask: Uint8Array, data: Uint8Array, _printSpace: boolean): void {
+        const ring = this.ringScratch;
+        ring.fill(1e9);
+        const R = RING_SEARCH;
+        let any = false;
+        for (let j = 0; j < GRID_H; j++) {
+            for (let i = 0; i < GRID_W; i++) {
+                if (mask[j * GRID_W + i] === 0) continue;
+                // Only edge cells of the mask matter for distances outside it.
+                const edge =
+                    i === 0 || j === 0 || i === GRID_W - 1 || j === GRID_H - 1 ||
+                    mask[j * GRID_W + i - 1] === 0 || mask[j * GRID_W + i + 1] === 0 ||
+                    mask[(j - 1) * GRID_W + i] === 0 || mask[(j + 1) * GRID_W + i] === 0;
+                ring[j * GRID_W + i] = 0;
+                if (!edge) continue;
+                any = true;
+                for (let dj = -R; dj <= R; dj++) {
+                    const y = j + dj;
+                    if (y < 0 || y >= GRID_H) continue;
+                    for (let di = -R; di <= R; di++) {
+                        const x = i + di;
+                        if (x < 0 || x >= GRID_W) continue;
+                        const d = Math.sqrt(di * di + dj * dj);
+                        const q = y * GRID_W + x;
+                        if (d < ring[q]) ring[q] = d;
+                    }
+                }
+            }
+        }
+        const s = this.palette.stray;
+        const sr = toByte(s.x), sg = toByte(s.y), sb = toByte(s.z);
+        if (!any) {
+            data.fill(0);
             return;
         }
-        this.writeClasses(art, this.ghostData, false);
-        this.ghostProvider.setPixels(0, 0, GRID_W, GRID_H, this.ghostData);
-    }
-
-    // One flat quad in the XZ plane, normal +Y, uv spanning the 20 x 15 cm surface.
-    // Cached: every sheet shares the same quad.
-    static buildSheetQuad(): RenderMesh {
-        if (LastCutTextures.sheetQuadMesh !== null) {
-            return LastCutTextures.sheetQuadMesh;
-        }
-        const hw = SURFACE_HALF_W_CM;
-        const hd = SURFACE_HALF_D_CM;
-        const corners: number[][] = [
-            [-hw, -hd],
-            [hw, -hd],
-            [hw, hd],
-            [-hw, hd],
-        ];
-        const verts: number[] = [];
-        for (let k = 0; k < corners.length; k++) {
-            const x = corners[k][0];
-            const z = corners[k][1];
-            const u = (x + hw) / (2 * hw);
-            const v = (z + hd) / (2 * hd);
-            verts.push(x, 0, z, 0, 1, 0, u, v);
-        }
-        const builder = newSheetBuilder();
-        builder.appendVerticesInterleaved(verts);
-        builder.appendIndices([0, 3, 2, 0, 2, 1]);
-        builder.updateMesh();
-        const mesh = builder.getMesh();
-        LastCutTextures.sheetQuadMesh = mesh;
-        return mesh;
-    }
-
-    // Flat annulus in the XZ plane at y = 0, normal +Y. Not cached (radius varies).
-    static buildRing(radiusCm: number, widthCm: number): RenderMesh {
-        const outer = radiusCm;
-        const inner = Math.max(0.01, radiusCm - widthCm);
-        const verts: number[] = [];
-        for (let k = 0; k <= RING_SEGMENTS; k++) {
-            const u = k / RING_SEGMENTS;
-            const a = u * Math.PI * 2;
-            const c = Math.cos(a);
-            const s = Math.sin(a);
-            // Vertex 2k: inner, vertex 2k + 1: outer.
-            verts.push(inner * c, 0, inner * s, 0, 1, 0, u, 0);
-            verts.push(outer * c, 0, outer * s, 0, 1, 0, u, 1);
-        }
-        const indices: number[] = [];
-        for (let k = 0; k < RING_SEGMENTS; k++) {
-            const i0 = 2 * k;
-            const o0 = 2 * k + 1;
-            const i1 = 2 * k + 2;
-            const o1 = 2 * k + 3;
-            indices.push(i0, o1, o0, i0, i1, o1);
-        }
-        const builder = newSheetBuilder();
-        builder.appendVerticesInterleaved(verts);
-        builder.appendIndices(indices);
-        builder.updateMesh();
-        return builder.getMesh();
-    }
-
-    // Shared class colouring for print and ghost.
-    private writeClasses(classes: Uint8Array, data: Uint8Array, speckle: boolean): void {
-        const pal = this.palette;
-        const noise = this.noiseInk;
-        const speck = this.noiseSpeckle;
-        for (let py = 0; py < GRID_H; py++) {
-            for (let px = 0; px < GRID_W; px++) {
-                const p = py * GRID_W + px;
-                const off = printTexelOffset(px, py);
-                const cls = classes[p];
-                const n = noise[p];
-                let ink: vec3 | null = null;
-                if (cls === ArtClass.Orange) {
-                    ink = pal.orange;
-                } else if (cls === ArtClass.Violet) {
-                    ink = pal.violet;
-                }
-                if (ink === null) {
-                    putScaled(data, off, pal.paper, 0.95 + 0.1 * n, 255);
-                } else if (speckle && speck[p] > 0.93) {
-                    putMix(data, off, ink, pal.paper, 0.45, 255);
-                } else {
-                    putScaled(data, off, ink, 0.88 + 0.12 * n, 255);
-                }
-            }
-        }
-    }
-
-    // Dilates the 0/1 mask by LastCutDefaults.strayDilateCells with a disc
-    // (dx*dx + dy*dy <= r*r + 1, which is 5 at r = 2), visiting only neighbours of set pixels.
-    private writeStray(mask: Uint8Array, data: Uint8Array): void {
-        const level = this.strayLevel;
-        level.fill(0);
-        const r = Math.max(0, Math.floor(LastCutDefaults.strayDilateCells));
-        const limit = r * r + 1;
-
-        for (let py = 0; py < GRID_H; py++) {
-            for (let px = 0; px < GRID_W; px++) {
-                const p = py * GRID_W + px;
-                if (mask[p] === 0) {
-                    continue;
-                }
-                level[p] = 2;
-                for (let dy = -r; dy <= r; dy++) {
-                    const ny = py + dy;
-                    if (ny < 0 || ny >= GRID_H) {
-                        continue;
-                    }
-                    for (let dx = -r; dx <= r; dx++) {
-                        if (dx * dx + dy * dy > limit) {
-                            continue;
-                        }
-                        const nx = px + dx;
-                        if (nx < 0 || nx >= GRID_W) {
-                            continue;
-                        }
-                        const q = ny * GRID_W + nx;
-                        if (level[q] === 0) {
-                            level[q] = 1;
-                        }
-                    }
-                }
-            }
-        }
-
-        const stray = this.palette.stray;
-        const sr = toByte(stray.x);
-        const sg = toByte(stray.y);
-        const sb = toByte(stray.z);
-        for (let py = 0; py < GRID_H; py++) {
-            for (let px = 0; px < GRID_W; px++) {
-                const lv = level[py * GRID_W + px];
-                const off = printTexelOffset(px, py);
-                if (lv === 0) {
+        // Per texel: bilinear of the per-cell distance, then a smooth band and a light fill.
+        for (let row = 0; row < TEX_H; row++) {
+            const gy = (TEX_H - 1 - row) * 0.5 - 0.25;
+            const y0 = Math.max(0, Math.min(GRID_H - 1, Math.floor(gy)));
+            const y1 = Math.min(GRID_H - 1, y0 + 1);
+            const ty = Math.max(0, Math.min(1, gy - y0));
+            for (let tx = 0; tx < TEX_W; tx++) {
+                const gx = tx * 0.5 - 0.25;
+                const x0 = Math.max(0, Math.min(GRID_W - 1, Math.floor(gx)));
+                const x1 = Math.min(GRID_W - 1, x0 + 1);
+                const tt = Math.max(0, Math.min(1, gx - x0));
+                const a = Math.min(ring[y0 * GRID_W + x0], 50);
+                const b = Math.min(ring[y0 * GRID_W + x1], 50);
+                const c = Math.min(ring[y1 * GRID_W + x0], 50);
+                const d = Math.min(ring[y1 * GRID_W + x1], 50);
+                const dist = a + (b - a) * tt + (c - a) * ty + (a - b - c + d) * tt * ty;
+                const off = (row * TEX_W + tx) * 4;
+                const band = smoothstep(RING_LO - 0.6, RING_LO, dist) * (1 - smoothstep(RING_HI, RING_HI + 0.6, dist));
+                const fill = 1 - smoothstep(0.2, 0.8, dist);
+                const alpha = Math.max(band, fill * 0.28);
+                if (alpha <= 0.002) {
                     data[off] = 0;
                     data[off + 1] = 0;
                     data[off + 2] = 0;
@@ -445,9 +493,33 @@ export class LastCutTextures {
                     data[off] = sr;
                     data[off + 1] = sg;
                     data[off + 2] = sb;
-                    data[off + 3] = lv === 2 ? STRAY_CORE_ALPHA : STRAY_RING_ALPHA;
+                    data[off + 3] = toByte(alpha);
                 }
             }
         }
+    }
+
+    private uploadRect(
+        provider: ProceduralTextureProvider,
+        full: Uint8Array,
+        fullW: number,
+        x: number,
+        y: number,
+        w: number,
+        h: number
+    ): void {
+        if (w <= 0 || h <= 0) return;
+        if (x === 0 && y === 0 && w === fullW && h * fullW * 4 === full.length) {
+            provider.setPixels(0, 0, w, h, full);
+            return;
+        }
+        const need = w * h * 4;
+        if (this.scratch.length < need) this.scratch = new Uint8Array(need);
+        const sub = this.scratch.length === need ? this.scratch : this.scratch.subarray(0, need);
+        for (let r = 0; r < h; r++) {
+            const src = ((y + r) * fullW + x) * 4;
+            sub.set(full.subarray(src, src + w * 4), r * w * 4);
+        }
+        provider.setPixels(x, y, w, h, sub);
     }
 }

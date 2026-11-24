@@ -1,8 +1,9 @@
 // LastCutCarveState: plain module (not a component) that is the single owner of the
 // carve domain state. Owns the carved grid (permanent, no undo), the current layer
-// (0, 1, 2), per-layer target and remaining counts, stroke stamping, the once-per-layer
-// cleared flag, the test-print stray set, the block stray count, the layer-0 uncarved
-// snapshot, the final print and the last shown print.
+// (0, 1, 2), per-layer target and remaining counts, stroke stamping, the region carved
+// since the last render (dirty rect), the once-per-layer cleared flag, the test-print
+// stray set, the block stray count, the uncarved snapshots taken when each colour is
+// printed, the final print and the last shown print.
 // @inputs: none.
 // Must not touch the scene, textures, audio or time. Never re-derives the mirror: every
 // block/print index conversion goes through getMirrorTable().
@@ -38,7 +39,7 @@ export interface LastCutPrintColourResult {
     finalPrint: Uint8Array | null;
 }
 
-const DEFAULT_STAMP_SPACING_CM = 0.25;
+const DEFAULT_STAMP_SPACING_CM = 0.15;
 
 export class LastCutCarveState {
     // Art classes in PRINT space (index py*GRID_W+px).
@@ -65,8 +66,15 @@ export class LastCutCarveState {
     private lastStrayCount = -1;
     private lastStraySpots = -1;
 
-    // Print-space snapshot taken when layer 0 is printed: 1 where the cell was uncarved.
+    // Print-space snapshots taken when each layer is printed: 1 where the cell was uncarved.
     private snapshot0Uncarved: Uint8Array | null = null;
+    private snapshot1Uncarved: Uint8Array | null = null;
+
+    // Cells carved since the last takeDirtyRect() (block cells, inclusive), or none.
+    private dirtyI0 = GRID_W;
+    private dirtyI1 = -1;
+    private dirtyJ0 = GRID_H;
+    private dirtyJ1 = -1;
     private finalPrint: Uint8Array | null = null;
     private lastShown: Uint8Array | null = null;
 
@@ -249,14 +257,50 @@ export class LastCutCarveState {
         return mask;
     }
 
+    /** Stray cells still uncarved on the block, BLOCK indexed. */
     getBlockStrayMask(): Uint8Array {
         const mask = new Uint8Array(GRID_CELLS);
         for (let b = 0; b < GRID_CELLS; b++) {
             if (this.strayAtPrint[b] === 1 && this.carved[b] === 0) {
-                mask[this.mirror[b]] = 1;
+                mask[b] = 1;
             }
         }
         return mask;
+    }
+
+    /** True for a carved block cell, BLOCK indexed (for renderers). */
+    getCarvedGrid(): Uint8Array {
+        return this.carved;
+    }
+
+    /**
+     * The block region carved since the last call (inclusive cell bounds), or null.
+     * Renderers use it to redraw only what changed.
+     */
+    takeDirtyRect(): { i0: number; i1: number; j0: number; j1: number } | null {
+        if (this.dirtyI1 < 0) return null;
+        const r = { i0: this.dirtyI0, i1: this.dirtyI1, j0: this.dirtyJ0, j1: this.dirtyJ1 };
+        this.dirtyI0 = GRID_W;
+        this.dirtyI1 = -1;
+        this.dirtyJ0 = GRID_H;
+        this.dirtyJ1 = -1;
+        return r;
+    }
+
+    /**
+     * Ink layers of a print, PRINT indexed (1 = ink): orange is printed first, violet on top.
+     * kind "test" is what the block would print now; "final" is the finished edition print.
+     */
+    getPrintInkLayers(kind: "test" | "final"): { orange: Uint8Array | null; violet: Uint8Array | null } {
+        if (kind === "final" || this.layer >= 2) {
+            return { orange: this.snapshot0Uncarved, violet: this.snapshot1Uncarved };
+        }
+        const now = new Uint8Array(GRID_CELLS);
+        for (let p = 0; p < GRID_CELLS; p++) {
+            now[p] = this.carved[this.mirror[p]] === 1 ? 0 : 1;
+        }
+        if (this.layer === 0) return { orange: now, violet: null };
+        return { orange: this.snapshot0Uncarved, violet: now };
     }
 
     getLastTestPrintStrayCount(): number {
@@ -299,6 +343,11 @@ export class LastCutCarveState {
             const straySpots = this.countUncarvedTargetSpots();
             const snap = this.snapshot0Uncarved;
             const final = new Uint8Array(GRID_CELLS);
+            const snap1 = new Uint8Array(GRID_CELLS);
+            for (let p = 0; p < GRID_CELLS; p++) {
+                snap1[p] = carved[mirror[p]] === 1 ? 0 : 1;
+            }
+            this.snapshot1Uncarved = snap1;
             for (let p = 0; p < GRID_CELLS; p++) {
                 const b = mirror[p];
                 if (carved[b] === 0) {
@@ -423,6 +472,10 @@ export class LastCutCarveState {
                 carved[b] = 1;
                 this.carvedCount++;
                 result.carved++;
+                if (i < this.dirtyI0) this.dirtyI0 = i;
+                if (i > this.dirtyI1) this.dirtyI1 = i;
+                if (j < this.dirtyJ0) this.dirtyJ0 = j;
+                if (j > this.dirtyJ1) this.dirtyJ1 = j;
                 if (targetMask[b] === 1) {
                     this.remaining--;
                 }

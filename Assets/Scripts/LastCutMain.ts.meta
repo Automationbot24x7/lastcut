@@ -30,18 +30,25 @@
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
     audio: false
+    blockBodyVisual: false
+    blockRig: false
     blockStrayVisual: false
     carveController: false
     carveSurfaceVisual: false
     controls: false
+    controlsRoot: false
     debugColliders: false
-    guideColour: false
+    fx: false
+    guideTexture1: false
+    guideTexture2: false
+    guideVisual: false
+    hud: false
     inkFlashSeconds: false
+    linoTexture: false
+    linoTopVisual: false
     orangeInk: false
     paperColour: false
     printSheet: false
-    swatchOrange: false
-    swatchViolet: false
     violetInk: false
   ScriptTypesHidden:
     {}
@@ -56,14 +63,21 @@
       printSheet: !<MappingBased.AssignableType_2> 00000000-0000-0000-0000-000000000000
       audio: !<MappingBased.AssignableType_3> 00000000-0000-0000-0000-000000000000
       controls: !<MappingBased.AssignableType_4> 00000000-0000-0000-0000-000000000000
+      fx: !<MappingBased.AssignableType_5> 00000000-0000-0000-0000-000000000000
+      hud: !<MappingBased.AssignableType_6> 00000000-0000-0000-0000-000000000000
+      blockRig: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      controlsRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      blockBodyVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      linoTopVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      guideVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
       carveSurfaceVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
       blockStrayVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
-      swatchOrange: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
-      swatchViolet: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      linoTexture: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      guideTexture1: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      guideTexture2: !<reference.Texture> 00000000-0000-0000-0000-000000000000
       orangeInk: !<Vec3> {x: 1.000000, y: 0.550000, z: 0.120000}
       violetInk: !<Vec3> {x: 0.620000, y: 0.380000, z: 1.000000}
       paperColour: !<Vec3> {x: 0.100000, y: 0.100000, z: 0.140000}
-      guideColour: !<Vec3> {x: 0.350000, y: 1.000000, z: 0.950000}
       inkFlashSeconds: 0.800000
       debugColliders: false
   ScriptTypes:
@@ -74,13 +88,20 @@
     - '// @input AssignableType_2 printSheet {"hint":"LastCutPrintSheet on LastCutWorkbench"}'
     - '// @input AssignableType_3 audio {"hint":"LastCutAudio on LastCutAudio"}'
     - '// @input AssignableType_4 controls {"hint":"LastCutControlsUI on LastCutControls"}'
+    - '// @input AssignableType_5 fx {"hint":"LastCutCarveFX on CarveFX"}'
+    - '// @input AssignableType_6 hud {"hint":"LastCutHud on BlockHud"}'
+    - '// @input SceneObject blockRig {"hint":"BlockRig: the movable block (everything welded to it is a child)"}'
+    - '// @input SceneObject controlsRoot {"hint":"LastCutControls: follows the block when it is slid"}'
+    - '// @input Component.RenderMeshVisual blockBodyVisual {"hint":"RenderMeshVisual on LinoBlock (bevelled body)"}'
+    - '// @input Component.RenderMeshVisual linoTopVisual {"hint":"RenderMeshVisual on LinoTop"}'
+    - '// @input Component.RenderMeshVisual guideVisual {"hint":"RenderMeshVisual on CarveGuide"}'
     - '// @input Component.RenderMeshVisual carveSurfaceVisual {"hint":"RenderMeshVisual on CarveSurface"}'
     - '// @input Component.RenderMeshVisual blockStrayVisual {"hint":"RenderMeshVisual on BlockStrayMarks"}'
-    - '// @input SceneObject swatchOrange {"hint":"SwatchOrange marker"}'
-    - '// @input SceneObject swatchViolet {"hint":"SwatchViolet marker"}'
-    - '// @input vec3 orangeInk = {1,0.55,0.12} {"widget":"color"}'
-    - '// @input vec3 violetInk = {0.62,0.38,1} {"widget":"color"}'
-    - '// @input vec3 paperColour = {0.1,0.1,0.14} {"widget":"color"}'
-    - '// @input vec3 guideColour = {0.35,1,0.95} {"widget":"color"}'
+    - // @input Asset.Texture linoTexture
+    - '// @input Asset.Texture guideTexture1 {"hint":"Glowing carve guide for colour 1 (block space)"}'
+    - '// @input Asset.Texture guideTexture2 {"hint":"Glowing carve guide for colour 2 (block space)"}'
+    - '// @input vec3 orangeInk = {1,0.56,0.12} {"widget":"color"}'
+    - '// @input vec3 violetInk = {0.63,0.4,1} {"widget":"color"}'
+    - '// @input vec3 paperColour = {0.105,0.105,0.15} {"widget":"color"}'
     - '// @input float inkFlashSeconds = 0.8 {"hint":"Seconds the block shows the ink colour after Print this colour", "widget":"slider", "min":0.2, "max":2, "step":0.05}'
     - '// @input bool debugColliders {"hint":"Wireframe every collider for hit-zone checks (preview restart)"}'

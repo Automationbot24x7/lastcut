@@ -27,8 +27,8 @@ export class C2DragClearsOnlyWhereDragged extends Scenario {
     const carver = new CarveLeafInteractor()
 
     const before = main.getCarvedCount()
-    const startI = 15
-    const row = 37
+    const startI = 30
+    const row = 75
     expect(main.isCellCarved(startI, row)).toBe(false)
 
     // Drag to the right (+x) from cell (15, 37).
@@ -41,7 +41,7 @@ export class C2DragClearsOnlyWhereDragged extends Scenario {
 
     // Along the stroke: carved.
     expect(main.isCellCarved(startI, row)).toBe(true)
-    expect(main.isCellCarved(startI + 5, row)).toBe(true)
+    expect(main.isCellCarved(startI + 10, row)).toBe(true)
 
     // Find how far the stroke went, then check nothing outside its band was touched.
     let maxI = startI
@@ -49,16 +49,21 @@ export class C2DragClearsOnlyWhereDragged extends Scenario {
     for (let j = 0; j < main.getGridHeight(); j++) {
       for (let i = 0; i < main.getGridWidth(); i++) {
         if (!main.isCellCarved(i, j)) continue
-        if (Math.abs(j - row) > 4 || i < startI - 4) outside++
+        if (Math.abs(j - row) > 7 || i < startI - 7) outside++
         if (j === row && i > maxI) maxI = i
       }
     }
     print(`[C2] stroke reached column ${maxI}; carved cells outside the stroke band: ${outside}`)
-    expect(maxI).toBeGreaterThan(startI + 10)
+    expect(maxI).toBeGreaterThan(startI + 20)
     expect(outside).toBe(0)
     // Far from the stroke stays uncut.
-    expect(main.isCellCarved(startI, row + 15)).toBe(false)
-    expect(main.isCellCarved(startI, row - 15)).toBe(false)
-    expect(main.isCellCarved(Math.min(maxI + 8, main.getGridWidth() - 1), row)).toBe(false)
+    expect(main.isCellCarved(startI, row + 30)).toBe(false)
+    expect(main.isCellCarved(startI, row - 30)).toBe(false)
+    expect(main.isCellCarved(Math.min(maxI + 16, main.getGridWidth() - 1), row)).toBe(false)
+
+    // The first cut dismisses the first-use hint.
+    await sleep(700)
+    print(`[C2] hint visible after the first cut: ${main.isHintVisible()}`)
+    expect(main.isHintVisible()).toBe(false)
   }
 }

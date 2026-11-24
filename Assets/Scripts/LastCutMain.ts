@@ -1,43 +1,49 @@
 /**
- * LastCutMain (on LastCutWorkbench)
+ * LastCutMain (on LastCutWorkbench, the cutting mat frame)
  *
- * Owns: the orchestration of the carve, test print, print colour loop. Creates
- * the LastCutCarveState and LastCutTextures, binds the CarveSurface and
- * BlockStrayMarks quads and textures, reacts to stroke start and carve changes,
- * runs Test print, Print this colour (ink flash, layer advance, final print) and
- * Show finished, keeps the status line, the colour swatches and the chime count,
- * rebuilds textures at most once per frame, and exposes the read-only API that
- * LEAF tests use.
+ * Owns: the orchestration of the carve, test print, print colour loop. Creates the
+ * LastCutCarveState and LastCutTextures, builds and binds the block layers (bevelled body,
+ * lino top, glowing guide, carved recesses, stray outline), reacts to strokes and carve
+ * changes, runs Test print, Print this colour (ink flash, layer advance, final print) and
+ * Show finished, keeps the status line, the layer marker and progress ring, dismisses the
+ * first-use hint after the first cut, keeps the controls panel in front of the block when
+ * the block is slid, redraws the carved texture once per frame (only the changed region),
+ * and exposes the read-only API that LEAF tests use.
  *
- * Inputs: carveController, printSheet, audio, controls (sibling components);
- * carveSurfaceVisual, blockStrayVisual (RenderMeshVisual); swatchOrange,
- * swatchViolet (SceneObject); orangeInk, violetInk, paperColour, guideColour
- * (colour knobs); inkFlashSeconds; debugColliders.
+ * Inputs: carveController, printSheet, audio, controls, fx, hud (sibling components);
+ * blockRig and controlsRoot (scene objects); blockBodyVisual, linoTopVisual, guideVisual,
+ * carveSurfaceVisual, blockStrayVisual (RenderMeshVisual); linoTexture, guideTexture1,
+ * guideTexture2; orangeInk, violetInk, paperColour (colour knobs); inkFlashSeconds;
+ * debugColliders.
  *
- * Must not: duplicate state that LastCutCarveState owns, or re-derive the
- * block-to-print mirror (LastCutArtwork owns it).
+ * Must not: duplicate state that LastCutCarveState owns, or re-derive the block-to-print
+ * mirror (LastCutArtwork owns it).
  *
- * Size reason: deliberately large, 17 read-only API getters for the LEAF tests
- * sit next to the flow table so the public surface stays in one place.
+ * Size reason: deliberately large, the read-only API getters for the LEAF tests sit next to
+ * the flow table so the public surface stays in one place.
  *
- * Lifecycle: onAwake builds own fields only. Every call into a sibling component
- * or the UI module happens in the OnStartEvent handler or later.
+ * Lifecycle: onAwake builds own fields only. Every call into a sibling component happens in
+ * the OnStartEvent handler or later.
  */
 import { LastCutControlsUI } from "./LastCutControlsUI";
 import { LastCutCarveController } from "./LastCutCarveController";
 import { LastCutPrintSheet } from "./LastCutPrintSheet";
 import { LastCutAudio } from "./LastCutAudio";
+import { LastCutCarveFX } from "./LastCutCarveFX";
+import { LastCutHud } from "./LastCutHud";
+import { LastCutBlockGrab } from "./LastCutBlockGrab";
 import { LastCutCarveState, LastCutStampResult } from "./LastCutCarveState";
 import { LastCutTextures, LastCutPalette, defaultLastCutPalette } from "./LastCutTextures";
-import { GRID_W, GRID_H, buildArtClassGrid, buildGuideMask, cellCentreLocal } from "./LastCutArtwork";
-import { LastCutDefaults } from "./LastCutSceneContracts";
+import { GRID_W, GRID_H, GRID_CELLS, SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, buildArtClassGrid, cellCentreLocal, blockToPrint } from "./LastCutArtwork";
+import { LastCutLayout } from "./LastCutSceneContracts";
+import { buildBlockBody, buildQuadXZ } from "./LastCutMeshes";
 
 /** Status line text. No em dashes. */
 const STATUS = {
-    progress: (layer: number, pct: number): string =>
+    progress: (layer: number): string =>
         layer === 0
-            ? "Colour 1 of 2: orange. Carve the glowing areas. " + pct + "% cleared"
-            : "Colour 2 of 2: violet. Carve the glowing areas. " + pct + "% cleared",
+            ? "Orange first: carve away the glowing areas. They stay paper."
+            : "Now violet: carve away the glowing areas. They keep the orange.",
     cleared: (layer: number): string =>
         layer === 0
             ? "Orange areas cleared. Pinch Test print to check."
@@ -49,8 +55,8 @@ const STATUS = {
     testClean: "Test print is clean. Pinch Print this colour.",
     orangePrinted: (spots: number): string =>
         spots <= 0
-            ? "Orange printed. Colour 2 of 2: violet. Carve the glowing areas."
-            : "Orange printed with " + strayWord(spots) + ". Colour 2 of 2: violet. Carve the glowing areas.",
+            ? "Orange printed. Now violet: carve the glowing areas."
+            : "Orange printed with " + strayWord(spots) + ". Now violet: carve the glowing areas.",
     finished: (spots: number): string =>
         spots <= 0
             ? "Finished: your two-colour print."
@@ -63,53 +69,28 @@ function strayWord(n: number): string {
 
 @component
 export class LastCutMain extends BaseScriptComponent {
-    @input
-    @hint("LastCutCarveController on CarveSurface")
-    carveController!: LastCutCarveController;
+    @input @hint("LastCutCarveController on CarveSurface") carveController!: LastCutCarveController;
+    @input @hint("LastCutPrintSheet on LastCutWorkbench") printSheet!: LastCutPrintSheet;
+    @input @hint("LastCutAudio on LastCutAudio") audio!: LastCutAudio;
+    @input @hint("LastCutControlsUI on LastCutControls") controls!: LastCutControlsUI;
+    @input @hint("LastCutCarveFX on CarveFX") fx!: LastCutCarveFX;
+    @input @hint("LastCutHud on BlockHud") hud!: LastCutHud;
+    @input @hint("BlockRig: the movable block (everything welded to it is a child)") blockRig!: SceneObject;
+    @input @hint("LastCutControls: follows the block when it is slid") controlsRoot!: SceneObject;
 
-    @input
-    @hint("LastCutPrintSheet on LastCutWorkbench")
-    printSheet!: LastCutPrintSheet;
+    @input @hint("RenderMeshVisual on LinoBlock (bevelled body)") blockBodyVisual!: RenderMeshVisual;
+    @input @hint("RenderMeshVisual on LinoTop") linoTopVisual!: RenderMeshVisual;
+    @input @hint("RenderMeshVisual on CarveGuide") guideVisual!: RenderMeshVisual;
+    @input @hint("RenderMeshVisual on CarveSurface") carveSurfaceVisual!: RenderMeshVisual;
+    @input @hint("RenderMeshVisual on BlockStrayMarks") blockStrayVisual!: RenderMeshVisual;
 
-    @input
-    @hint("LastCutAudio on LastCutAudio")
-    audio!: LastCutAudio;
+    @input linoTexture!: Texture;
+    @input @hint("Glowing carve guide for colour 1 (block space)") guideTexture1!: Texture;
+    @input @hint("Glowing carve guide for colour 2 (block space)") guideTexture2!: Texture;
 
-    @input
-    @hint("LastCutControlsUI on LastCutControls")
-    controls!: LastCutControlsUI;
-
-    @input
-    @hint("RenderMeshVisual on CarveSurface")
-    carveSurfaceVisual!: RenderMeshVisual;
-
-    @input
-    @hint("RenderMeshVisual on BlockStrayMarks")
-    blockStrayVisual!: RenderMeshVisual;
-
-    @input
-    @hint("SwatchOrange marker")
-    swatchOrange!: SceneObject;
-
-    @input
-    @hint("SwatchViolet marker")
-    swatchViolet!: SceneObject;
-
-    @input
-    @widget(new ColorWidget())
-    orangeInk: vec3 = new vec3(1.0, 0.55, 0.12);
-
-    @input
-    @widget(new ColorWidget())
-    violetInk: vec3 = new vec3(0.62, 0.38, 1.0);
-
-    @input
-    @widget(new ColorWidget())
-    paperColour: vec3 = new vec3(0.1, 0.1, 0.14);
-
-    @input
-    @widget(new ColorWidget())
-    guideColour: vec3 = new vec3(0.35, 1.0, 0.95);
+    @input @widget(new ColorWidget()) orangeInk: vec3 = new vec3(1.0, 0.56, 0.12);
+    @input @widget(new ColorWidget()) violetInk: vec3 = new vec3(0.63, 0.4, 1.0);
+    @input @widget(new ColorWidget()) paperColour: vec3 = new vec3(0.105, 0.105, 0.15);
 
     @input
     @widget(new SliderWidget(0.2, 2.0, 0.05))
@@ -121,13 +102,13 @@ export class LastCutMain extends BaseScriptComponent {
     debugColliders: boolean = false;
 
     private art: Uint8Array | null = null;
-    private guides: Uint8Array[] = [];
     private state: LastCutCarveState | null = null;
     private textures: LastCutTextures | null = null;
     private wired = false;
     private started = false;
 
-    private blockDirty = true;
+    private carveDirty = true;
+    private carveFullDirty = true;
     private blockStrayDirty = false;
     private statusText = "";
     private statusDirty = false;
@@ -138,45 +119,40 @@ export class LastCutMain extends BaseScriptComponent {
     private flashRemaining = 0;
     private chimeCount = 0;
     private time = 0;
+    private guideLayerShown = -1;
+    private firstCutDone = false;
 
-    private swatchOrangeMat: Material | null = null;
-    private swatchVioletMat: Material | null = null;
-    private swatchOrangeScale: vec3 | null = null;
-    private swatchVioletScale: vec3 | null = null;
-    private swatchLayerShown = -1;
+    private controlsOffset: vec3 = vec3.zero();
+    private guideMat: Material | null = null;
+    private blockGrab: LastCutBlockGrab | null = null;
 
     onAwake(): void {
-        // Own fields only: the domain state and the procedural textures.
         this.art = buildArtClassGrid();
-        this.guides = [buildGuideMask(0, this.art), buildGuideMask(1, this.art)];
         this.state = new LastCutCarveState(this.art);
         const palette: LastCutPalette = defaultLastCutPalette();
         palette.orange = this.orangeInk;
         palette.violet = this.violetInk;
         palette.paper = this.paperColour;
-        palette.guide = this.guideColour;
         this.textures = new LastCutTextures(palette);
 
         const missing: string[] = [];
-        if (isNull(this.carveController)) missing.push("carveController");
-        if (isNull(this.printSheet)) missing.push("printSheet");
-        if (isNull(this.audio)) missing.push("audio");
-        if (isNull(this.controls)) missing.push("controls");
-        if (isNull(this.carveSurfaceVisual)) missing.push("carveSurfaceVisual");
-        if (isNull(this.blockStrayVisual)) missing.push("blockStrayVisual");
-        if (isNull(this.swatchOrange)) missing.push("swatchOrange");
-        if (isNull(this.swatchViolet)) missing.push("swatchViolet");
+        const need: [string, any][] = [
+            ["carveController", this.carveController], ["printSheet", this.printSheet], ["audio", this.audio],
+            ["controls", this.controls], ["fx", this.fx], ["hud", this.hud], ["blockRig", this.blockRig],
+            ["controlsRoot", this.controlsRoot], ["blockBodyVisual", this.blockBodyVisual],
+            ["linoTopVisual", this.linoTopVisual], ["guideVisual", this.guideVisual],
+            ["carveSurfaceVisual", this.carveSurfaceVisual], ["blockStrayVisual", this.blockStrayVisual],
+            ["guideTexture1", this.guideTexture1], ["guideTexture2", this.guideTexture2], ["linoTexture", this.linoTexture],
+        ];
+        for (const [name, v] of need) if (isNull(v)) missing.push(name);
         if (missing.length > 0) {
             print("LastCutMain: required @input not wired: " + missing.join(", ") + ". Check the scene bootstrap.");
             return;
         }
         this.wired = true;
-
         this.createEvent("OnStartEvent").bind(() => this.onStart());
         this.createEvent("UpdateEvent").bind(() => this.onUpdate());
-        if (this.debugColliders) {
-            this.setColliderDebugAll(this.getSceneObject(), true);
-        }
+        if (this.debugColliders) this.setColliderDebugAll(this.getSceneObject(), true);
     }
 
     // -----------------------------------------------------------------------
@@ -184,29 +160,50 @@ export class LastCutMain extends BaseScriptComponent {
 
     private onStart(): void {
         if (!this.wired || this.state === null || this.textures === null || this.art === null) return;
-        const quad = LastCutTextures.buildSheetQuad();
+        const tex = this.textures;
+        const L = LastCutLayout;
 
-        this.carveSurfaceVisual.mesh = quad;
-        const surfaceMat = this.carveSurfaceVisual.mainMaterial;
-        if (!isNull(surfaceMat)) {
-            surfaceMat.mainPass.baseTex = this.textures.blockTexture;
-            surfaceMat.mainPass.twoSided = true;
-        }
-        this.blockStrayVisual.mesh = quad;
-        const strayMat = this.blockStrayVisual.mainMaterial;
-        if (!isNull(strayMat)) {
-            strayMat.mainPass.baseTex = this.textures.blockStrayTexture;
-            strayMat.mainPass.twoSided = true;
-            strayMat.mainPass.blendMode = BlendMode.Normal;
-            strayMat.mainPass.depthWrite = false;
-        }
+        // Block layers, bottom to top. Transparent layers draw in this order.
+        this.blockBodyVisual.mesh = buildBlockBody(SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, L.blockHalfW, L.blockHalfD, L.bevelDrop, L.blockThick);
+        this.ownPass(this.blockBodyVisual, (p) => {
+            p.baseTex = tex.paletteTexture;
+            p.twoSided = false;
+        });
+        this.linoTopVisual.mesh = buildQuadXZ(SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, 0);
+        this.ownPass(this.linoTopVisual, (p) => {
+            p.baseTex = this.linoTexture;
+        });
+        this.guideVisual.mesh = buildQuadXZ(SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, 0);
+        this.guideVisual.getSceneObject().getTransform().setLocalPosition(new vec3(0, L.guideY, 0));
+        this.guideMat = this.ownPass(this.guideVisual, (p) => {
+            p.baseTex = this.guideTexture1;
+            this.makeTransparent(p);
+        });
+        this.guideVisual.setRenderOrder(10);
+        this.carveSurfaceVisual.mesh = buildQuadXZ(SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, 0);
+        this.carveSurfaceVisual.getSceneObject().getTransform().setLocalPosition(new vec3(0, L.carveY, 0));
+        this.ownPass(this.carveSurfaceVisual, (p) => {
+            p.baseTex = tex.carveTexture;
+            this.makeTransparent(p);
+        });
+        this.carveSurfaceVisual.setRenderOrder(11);
+        this.blockStrayVisual.mesh = buildQuadXZ(SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, 0);
+        this.blockStrayVisual.getSceneObject().getTransform().setLocalPosition(new vec3(0, L.blockStrayY, 0));
+        this.ownPass(this.blockStrayVisual, (p) => {
+            p.baseTex = tex.blockStrayTexture;
+            this.makeTransparent(p);
+        });
+        this.blockStrayVisual.setRenderOrder(12);
 
         this.carveController.bind(this.state);
-        this.printSheet.setup(this.textures);
+        this.fx.setup(tex);
+        this.printSheet.setup(tex);
         this.printSheet.setBlockStrayActive(false);
         this.printSheet.setPrintStrayActive(false);
-        this.textures.renderGhost(this.art);
-        this.textures.renderBlockStray(new Uint8Array(GRID_W * GRID_H));
+        tex.renderGhost(this.art);
+        tex.renderBlockStray(new Uint8Array(GRID_CELLS));
+        this.hud.setup(this.orangeInk, this.violetInk);
+        this.blockGrab = this.blockRig.getComponent(LastCutBlockGrab.getTypeName()) as LastCutBlockGrab;
 
         this.carveController.onStrokeStart.add(() => this.handleStrokeStart());
         this.carveController.onCarveChanged.add((r: LastCutStampResult) => this.handleCarveChanged(r));
@@ -214,16 +211,19 @@ export class LastCutMain extends BaseScriptComponent {
         this.controls.onPrintColour.add(() => this.handlePrintColour());
         this.controls.onShowFinished.add(() => this.handleShowFinished());
 
-        this.initSwatches();
+        const rigPos = this.blockRig.getTransform().getLocalPosition();
+        this.controlsOffset = this.controlsRoot.getTransform().getLocalPosition().sub(rigPos);
+
         this.carveController.setCarvingEnabled(true);
         this.setPrintEnabled(true);
         this.setStatus(this.progressStatus());
-        this.renderBlockNow();
+        this.renderCarveNow();
+        this.updateLayerViews();
         this.started = true;
     }
 
     // -----------------------------------------------------------------------
-    // Per frame: timers, swatches, at most one texture rebuild each, UI push.
+    // Per frame: timers, at most one texture rebuild each, UI push, follow.
 
     private onUpdate(): void {
         if (!this.started || this.state === null || this.textures === null) return;
@@ -235,15 +235,27 @@ export class LastCutMain extends BaseScriptComponent {
             if (this.flashRemaining <= 0) {
                 this.flashRemaining = 0;
                 this.flashColour = null;
-                this.blockDirty = true;
+                this.carveDirty = true;
+                this.carveFullDirty = true;
             }
         }
-        if (this.blockDirty) this.renderBlockNow();
+        if (this.carveDirty) this.renderCarveNow();
         if (this.blockStrayDirty) {
             this.blockStrayDirty = false;
             this.textures.renderBlockStray(this.state.getBlockStrayMask());
         }
-        this.updateSwatches();
+        this.updateLayerViews();
+
+        if (this.guideMat !== null) {
+            const a = 0.84 + 0.16 * Math.sin(this.time * 2.0);
+            this.guideMat.mainPass.baseColor = new vec4(1, 1, 1, a);
+        }
+
+        // The controls panel stays in front of the block (position only, never turned).
+        const ctr = this.controlsRoot.getTransform();
+        const want = this.blockRig.getTransform().getLocalPosition().add(this.controlsOffset);
+        const cur = ctr.getLocalPosition();
+        ctr.setLocalPosition(cur.add(want.sub(cur).uniformScale(Math.min(1, dt * 8))));
 
         if (this.statusDirty) {
             this.statusDirty = false;
@@ -267,7 +279,11 @@ export class LastCutMain extends BaseScriptComponent {
 
     private handleCarveChanged(r: LastCutStampResult): void {
         if (!this.started || this.state === null) return;
-        this.blockDirty = true;
+        this.carveDirty = true;
+        if (!this.firstCutDone && r.carved > 0) {
+            this.firstCutDone = true;
+            this.hud.dismissHint();
+        }
         if (r.strayCarved > 0) {
             this.blockStrayDirty = true;
             if (this.state.getBlockStrayCount() === 0) this.printSheet.setBlockStrayActive(false);
@@ -287,7 +303,7 @@ export class LastCutMain extends BaseScriptComponent {
         }
         const classes = this.state.makeTestPrint();
         this.state.setLastShownPrint(classes);
-        this.textures.renderPrint(classes);
+        this.textures.renderPrint(this.state.getPrintInkLayers("test"));
         this.textures.renderPrintStray(this.state.getTestPrintStrayMask());
         const strayCells = this.state.getLastTestPrintStrayCount();
         if (strayCells > 0) {
@@ -315,13 +331,14 @@ export class LastCutMain extends BaseScriptComponent {
         if (this.printSheet.isTestPrintShowing()) this.printSheet.foldAway();
         this.printSheet.setPrintStrayActive(false);
         this.printSheet.setBlockStrayActive(false);
-        this.textures.renderBlockStray(new Uint8Array(GRID_W * GRID_H));
+        this.textures.renderBlockStray(new Uint8Array(GRID_CELLS));
         this.blockStrayDirty = false;
 
-        // Ink flash: the uncarved cells show the ink, then the guide moves on.
+        // Ink flash: the uncarved lino shows the ink, then the guide moves on.
         this.flashColour = inkColour;
         this.flashRemaining = Math.max(0.05, this.inkFlashSeconds);
-        this.blockDirty = true;
+        this.carveDirty = true;
+        this.carveFullDirty = true;
 
         if (res.printedLayer === 0) {
             this.setStatus(STATUS.orangePrinted(res.straySpots));
@@ -348,13 +365,12 @@ export class LastCutMain extends BaseScriptComponent {
         const final = this.state.getFinalPrint();
         if (final !== null) {
             this.state.setLastShownPrint(final);
-            this.textures.renderPrint(final);
+            this.textures.renderPrint(this.state.getPrintInkLayers("final"));
         }
         this.printSheet.setPrintStrayActive(false);
         this.printSheet.showPrint("final");
         this.audio.playPaperPeel();
-        if (straySpots >= 0) this.setStatus(STATUS.finished(straySpots));
-        else this.setStatus(STATUS.finished(0));
+        this.setStatus(STATUS.finished(straySpots >= 0 ? straySpots : 0));
     }
 
     private playClearedChime(): void {
@@ -370,7 +386,7 @@ export class LastCutMain extends BaseScriptComponent {
         const layer = this.state.getLayer();
         if (layer >= 2) return STATUS.finished(0);
         if (this.state.getRemainingTargetCount() === 0) return STATUS.cleared(layer);
-        return STATUS.progress(layer, this.state.getClearedPercent());
+        return STATUS.progress(layer);
     }
 
     private setStatus(text: string): void {
@@ -384,48 +400,48 @@ export class LastCutMain extends BaseScriptComponent {
         this.printEnabledDirty = true;
     }
 
-    private renderBlockNow(): void {
-        this.blockDirty = false;
+    private renderCarveNow(): void {
+        this.carveDirty = false;
         if (this.state === null || this.textures === null) return;
-        const layer = this.state.getLayer();
         const flash = this.flashRemaining > 0 ? this.flashColour : null;
-        const guide = flash === null && layer < 2 ? this.guides[layer] : null;
-        this.textures.renderBlock(this.state, guide, flash);
-    }
-
-    private initSwatches(): void {
-        const ov = this.swatchOrange.getComponent("Component.RenderMeshVisual") as RenderMeshVisual;
-        const vv = this.swatchViolet.getComponent("Component.RenderMeshVisual") as RenderMeshVisual;
-        this.swatchOrangeMat = !isNull(ov) && !isNull(ov.mainMaterial) ? ov.mainMaterial : null;
-        this.swatchVioletMat = !isNull(vv) && !isNull(vv.mainMaterial) ? vv.mainMaterial : null;
-        this.swatchOrangeScale = this.swatchOrange.getTransform().getLocalScale();
-        this.swatchVioletScale = this.swatchViolet.getTransform().getLocalScale();
-        this.swatchLayerShown = -1;
-    }
-
-    private updateSwatches(): void {
-        if (this.state === null || this.swatchOrangeScale === null || this.swatchVioletScale === null) return;
-        const layer = this.state.getLayer();
-        if (layer !== this.swatchLayerShown) {
-            this.swatchLayerShown = layer;
-            // Orange is active at layer 0 and stays full once printed; violet is dim until active.
-            const violetLevel = layer >= 1 ? 1 : LastCutDefaults.inactiveSwatchBrightness;
-            this.setSwatchColour(this.swatchOrangeMat, this.orangeInk, 1);
-            this.setSwatchColour(this.swatchVioletMat, this.violetInk, violetLevel);
-            this.swatchOrange.getTransform().setLocalScale(this.swatchOrangeScale);
-            this.swatchViolet.getTransform().setLocalScale(this.swatchVioletScale);
+        const rect = this.state.takeDirtyRect();
+        if (this.carveFullDirty || flash !== null) {
+            this.carveFullDirty = false;
+            this.textures.renderCarve(this.state.getCarvedGrid(), null, flash);
+        } else if (rect !== null) {
+            this.textures.renderCarve(this.state.getCarvedGrid(), rect, null);
         }
-        if (layer >= 2) return;
-        const pulse = 1 + LastCutDefaults.swatchPulseAmount *
-            Math.sin(2 * Math.PI * LastCutDefaults.swatchPulseHz * this.time);
-        const active = layer === 0 ? this.swatchOrange : this.swatchViolet;
-        const base = layer === 0 ? this.swatchOrangeScale : this.swatchVioletScale;
-        active.getTransform().setLocalScale(new vec3(base.x * pulse, base.y, base.z * pulse));
     }
 
-    private setSwatchColour(mat: Material | null, ink: vec3, level: number): void {
-        if (mat === null || isNull(mat)) return;
-        mat.mainPass.baseColor = new vec4(ink.x * level, ink.y * level, ink.z * level, 1);
+    // Guide texture for the current layer (hidden during the flash and when done), the
+    // layer marker and the progress ring.
+    private updateLayerViews(): void {
+        if (this.state === null) return;
+        const layer = this.state.getLayer();
+        const guideOn = layer < 2 && this.flashRemaining <= 0;
+        const guideObj = this.guideVisual.getSceneObject();
+        if (guideObj.enabled !== guideOn) guideObj.enabled = guideOn;
+        if (guideOn && layer !== this.guideLayerShown && this.guideMat !== null) {
+            this.guideLayerShown = layer;
+            this.guideMat.mainPass.baseTex = layer === 0 ? this.guideTexture1 : this.guideTexture2;
+        }
+        this.hud.setLayer(layer);
+        this.hud.setProgress(layer >= 2 ? 1 : this.state.getClearedPercent() / 100);
+    }
+
+    private ownPass(visual: RenderMeshVisual, configure: (p: Pass) => void): Material | null {
+        const mat = visual.mainMaterial;
+        if (!mat) return null;
+        const own = mat.clone();
+        visual.mainMaterial = own;
+        configure(own.mainPass);
+        return own;
+    }
+
+    private makeTransparent(pass: Pass): void {
+        pass.twoSided = true;
+        pass.blendMode = BlendMode.Normal;
+        pass.depthWrite = false;
     }
 
     // Walks the tree and toggles debugDrawEnabled on every collider and body.
@@ -467,6 +483,11 @@ export class LastCutMain extends BaseScriptComponent {
         return this.state === null ? -1 : this.state.getArtClassAtPrint(px, py);
     }
 
+    /** The print pixel that block cell (i, j) prints to (the mirror). */
+    printPixelOf(i: number, j: number): { px: number; py: number } {
+        return blockToPrint(i, j);
+    }
+
     getCarvedCount(): number {
         return this.state === null ? 0 : this.state.getCarvedCount();
     }
@@ -475,9 +496,23 @@ export class LastCutMain extends BaseScriptComponent {
         return this.state === null ? 0 : this.state.getRemainingTargetCount();
     }
 
-    /** Cell centre on the carving surface, world space. */
+    /** Cell centre on the carving surface, world space (follows the block when it moves). */
     cellToWorld(i: number, j: number): vec3 {
-        return this.getSceneObject().getTransform().getWorldTransform().multiplyPoint(cellCentreLocal(i, j));
+        return this.blockRig.getTransform().getWorldTransform().multiplyPoint(cellCentreLocal(i, j));
+    }
+
+    /** A point in the block frame (cm), world space. */
+    blockLocalToWorld(p: vec3): vec3 {
+        return this.blockRig.getTransform().getWorldTransform().multiplyPoint(p);
+    }
+
+    /** Centre of the landed print, world space. */
+    getPrintRestWorld(): vec3 {
+        return this.blockLocalToWorld(this.printSheet.getRestCentreLocal());
+    }
+
+    getBlockYawDeg(): number {
+        return this.blockGrab === null ? 0 : this.blockGrab.getYawDeg();
     }
 
     isTestPrintShowing(): boolean {
@@ -496,7 +531,7 @@ export class LastCutMain extends BaseScriptComponent {
         return this.state === null ? 0 : this.state.getBlockStrayCount();
     }
 
-    /** Class in the print texture last shown (test or final); -1 before any. */
+    /** Class in the print last shown (test or final); -1 before any. */
     getPrintPixelClass(px: number, py: number): number {
         return this.state === null ? -1 : this.state.getPrintPixelClass(px, py);
     }
@@ -511,5 +546,17 @@ export class LastCutMain extends BaseScriptComponent {
 
     isGhostShowing(): boolean {
         return this.started && this.printSheet.isGhostShowing();
+    }
+
+    isHintVisible(): boolean {
+        return this.started && this.hud.isHintVisible();
+    }
+
+    getStepLabel(): string {
+        return this.hud.getStepLabel();
+    }
+
+    getProgressFraction(): number {
+        return this.hud.getProgress();
     }
 }

@@ -1,0 +1,62 @@
+- !<AssetImportMetadata/9426b710-6787-410d-9353-738238dd4e39>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 9d683133-891f-4141-85fc-4e778841de8e
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 9d683133-891f-4141-85fc-4e778841de8e
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 2b78e006-ffc0-4173-a7c8-45562ef6380e
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/2b78e006-ffc0-4173-a7c8-45562ef6380e>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 87ed1047-3222-4b79-9ab4-0510937dc6c4
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    audio: false
+    blockFrame: false
+    gouge: false
+    gougeScale: false
+    matFrame: false
+    shavingsRoot: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - blockFrame: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      matFrame: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      gouge: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      shavingsRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      audio: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
+      gougeScale: 0.800000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input SceneObject blockFrame {"hint":"BlockRig: block frame"}'
+    - '// @input SceneObject matFrame {"hint":"LastCutWorkbench: the mat frame (mat top at y = 0)"}'
+    - '// @input SceneObject gouge {"hint":"GougeTool object (RenderMeshVisual)"}'
+    - '// @input SceneObject shavingsRoot {"hint":"Parent for shavings, child of the mat"}'
+    - // @input AssignableType_1 audio
+    - '// @input float gougeScale = 0.8 {"widget":"slider", "min":0.4, "max":1.5, "step":0.05}'
