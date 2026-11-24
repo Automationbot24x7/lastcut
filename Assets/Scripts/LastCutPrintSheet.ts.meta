@@ -1,0 +1,80 @@
+- !<AssetImportMetadata/dbee0a8c-4b42-4b95-9b27-90b35e40db46>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> e529cfbf-929a-4597-823e-f0c41ab85ef8
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> e529cfbf-929a-4597-823e-f0c41ab85ef8
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 4f92610c-2efb-4937-99db-866c3829dfcb
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/4f92610c-2efb-4937-99db-866c3829dfcb>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 317cf955-bd19-4375-bfeb-b7bd0dd874cd
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    blockStrayMarks: false
+    finishedGhost: false
+    foldSeconds: false
+    ghostAlpha: false
+    ghostSeconds: false
+    paperBack: false
+    peelSeconds: false
+    printFace: false
+    printHinge: false
+    printStrayMarks: false
+    pulseHz: false
+    restAngleDeg: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - printHinge: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      printFace: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      paperBack: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      printStrayMarks: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      finishedGhost: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      blockStrayMarks: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      restAngleDeg: !<float> 115.000000
+      peelSeconds: 0.900000
+      foldSeconds: 0.350000
+      ghostSeconds: !<float> 3.000000
+      ghostAlpha: 0.600000
+      pulseHz: !<float> 2.000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input SceneObject printHinge {"hint":"PrintHinge pivot (starts disabled)"}'
+    - '// @input Component.RenderMeshVisual printFace {"hint":"RenderMeshVisual on PrintFace"}'
+    - '// @input Component.RenderMeshVisual paperBack {"hint":"RenderMeshVisual on PaperBack"}'
+    - '// @input Component.RenderMeshVisual printStrayMarks {"hint":"RenderMeshVisual on PrintStrayMarks"}'
+    - '// @input Component.RenderMeshVisual finishedGhost {"hint":"RenderMeshVisual on FinishedGhost"}'
+    - '// @input Component.RenderMeshVisual blockStrayMarks {"hint":"RenderMeshVisual on BlockStrayMarks"}'
+    - '// @input float restAngleDeg = 115 {"hint":"Print rest angle: the print layout knob", "widget":"slider", "min":90, "max":180, "step":1}'
+    - '// @input float peelSeconds = 0.9 {"widget":"slider", "min":0.2, "max":2, "step":0.05}'
+    - '// @input float foldSeconds = 0.35 {"widget":"slider", "min":0.1, "max":1, "step":0.05}'
+    - '// @input float ghostSeconds = 3 {"widget":"slider", "min":1, "max":10, "step":0.5}'
+    - '// @input float ghostAlpha = 0.6 {"widget":"slider", "min":0.1, "max":1, "step":0.05}'
+    - '// @input float pulseHz = 2 {"widget":"slider", "min":0.5, "max":4, "step":0.1}'

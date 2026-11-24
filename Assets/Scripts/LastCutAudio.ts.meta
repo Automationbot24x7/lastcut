@@ -1,0 +1,56 @@
+- !<AssetImportMetadata/1df7e3df-79ab-497d-aaf8-e51980034b47>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 135c858e-ad32-425d-ab81-1e1385c9e96a
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 135c858e-ad32-425d-ab81-1e1385c9e96a
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> df928fdc-b960-47f2-a3ab-c88fbb759bd6
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/df928fdc-b960-47f2-a3ab-c88fbb759bd6>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 70f49b74-ae56-4054-b12b-f955ca333ace
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    colourClearedChime: false
+    finalPrintChime: false
+    paperPeel: false
+    volume: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - colourClearedChime: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      finalPrintChime: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      paperPeel: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      volume: 0.800000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input Asset.AudioTrackAsset colourClearedChime {"hint":"Assets/GeneratedSFX/ColourClearedChime.wav"}'
+    - '// @input Asset.AudioTrackAsset finalPrintChime {"hint":"Assets/GeneratedSFX/FinalPrintChime.wav"}'
+    - '// @input Asset.AudioTrackAsset paperPeel {"hint":"Assets/GeneratedSFX/PaperPeel.wav"}'
+    - '// @input float volume = 0.8 {"widget":"slider", "min":0, "max":1, "step":0.05}'

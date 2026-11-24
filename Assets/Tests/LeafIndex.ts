@@ -1,0 +1,23 @@
+/**
+ * LeafIndex: registers the LastCut LEAF scenarios (one per done criterion in
+ * devpost/design-brief.md). Run them from the LEAF panel or the LEAF MCP tools.
+ */
+import {scenariosIndex} from "Leaf.lspkg/Scenarios/decorator/ScenarioIndexDecorator"
+import {ScenarioMetadata} from "Leaf.lspkg/Scenarios/scenario/ScenarioMetadata"
+import {C1BlockAndMirroredGuide} from "./C1BlockAndMirroredGuide"
+import {C2DragClearsOnlyWhereDragged} from "./C2DragClearsOnlyWhereDragged"
+import {C3TestPrintShowsMissedRidge} from "./C3TestPrintShowsMissedRidge"
+import {C4FixRidgeCleanPrintNextColour} from "./C4FixRidgeCleanPrintNextColour"
+import {C5FinalTwoColourPrint} from "./C5FinalTwoColourPrint"
+
+@component
+export class LeafIndex extends BaseScriptComponent {
+  @scenariosIndex
+  static scenariosIndex: ScenarioMetadata[] = [
+    {id: "c1-block-and-mirrored-guide", typename: C1BlockAndMirroredGuide.getTypeName()},
+    {id: "c2-drag-clears-only-where-dragged", typename: C2DragClearsOnlyWhereDragged.getTypeName()},
+    {id: "c3-test-print-shows-missed-ridge", typename: C3TestPrintShowsMissedRidge.getTypeName()},
+    {id: "c4-fix-ridge-clean-print-next-colour", typename: C4FixRidgeCleanPrintNextColour.getTypeName()},
+    {id: "c5-final-two-colour-print", typename: C5FinalTwoColourPrint.getTypeName()},
+  ]
+}

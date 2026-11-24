@@ -1,0 +1,56 @@
+- !<AssetImportMetadata/2c2e1852-ac62-47d7-83d7-0de11d352aab>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 0aba7d8c-7395-4361-8c14-05facbfab980
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 0aba7d8c-7395-4361-8c14-05facbfab980
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 6edb2524-3fe4-4a5f-b147-dcfe75d7b1df
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/6edb2524-3fe4-4a5f-b147-dcfe75d7b1df>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 39652f2c-7c68-42df-a767-754f839eda0d
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    brushRadiusCm: false
+    cursor: false
+    cursorVisual: false
+    workbench: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - workbench: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      cursor: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      cursorVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      brushRadiusCm: 0.800000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input SceneObject workbench {"hint":"LastCutWorkbench: the block frame (its origin is the centre of the block top)"}'
+    - '// @input SceneObject cursor {"hint":"CarveCursor ring object"}'
+    - '// @input Component.RenderMeshVisual cursorVisual {"hint":"RenderMeshVisual on CarveCursor"}'
+    - '// @input float brushRadiusCm = 0.8 {"hint":"Gouge radius in cm", "widget":"slider", "min":0.3, "max":2, "step":0.05}'

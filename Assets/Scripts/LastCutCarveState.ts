@@ -1,0 +1,489 @@
+// LastCutCarveState: plain module (not a component) that is the single owner of the
+// carve domain state. Owns the carved grid (permanent, no undo), the current layer
+// (0, 1, 2), per-layer target and remaining counts, stroke stamping, the once-per-layer
+// cleared flag, the test-print stray set, the block stray count, the layer-0 uncarved
+// snapshot, the final print and the last shown print.
+// @inputs: none.
+// Must not touch the scene, textures, audio or time. Never re-derives the mirror: every
+// block/print index conversion goes through getMirrorTable().
+// Size reason: deliberately large, it is the single owner of all carve state, so the
+// stamping, stray set, spot counting and print composition stay together.
+
+import {
+    GRID_W,
+    GRID_H,
+    GRID_CELLS,
+    CELL_CM,
+    SURFACE_HALF_W_CM,
+    SURFACE_HALF_D_CM,
+    ArtClass,
+    getMirrorTable,
+    isTargetClass,
+    inGrid,
+    cellCentreXCm,
+    cellCentreZCm,
+} from "./LastCutArtwork";
+import { LastCutDefaults } from "./LastCutSceneContracts";
+
+export interface LastCutStampResult {
+    carved: number;
+    strayCarved: number;
+    layerJustCleared: boolean;
+}
+
+export interface LastCutPrintColourResult {
+    printedLayer: number;
+    strayCells: number;
+    straySpots: number;
+    finalPrint: Uint8Array | null;
+}
+
+const DEFAULT_STAMP_SPACING_CM = 0.25;
+
+export class LastCutCarveState {
+    // Art classes in PRINT space (index py*GRID_W+px).
+    private readonly art: Uint8Array;
+    // Mirror table: block index <-> print index (self-inverse).
+    private readonly mirror: Uint16Array;
+    // Art classes in BLOCK space: artBlock[b] = art[mirror[b]].
+    private readonly artBlock: Uint8Array;
+
+    // Carved cells in BLOCK space (b = j*GRID_W + i). Permanent.
+    private readonly carved: Uint8Array;
+    private carvedCount = 0;
+
+    private layer = 0;
+    // 1 where the block cell is a target of the current layer.
+    private readonly targetMask: Uint8Array;
+    private targetCount = 0;
+    private remaining = 0;
+    private readonly clearedFlag: boolean[] = [false, false];
+
+    // Stray set of the last test print, BLOCK indexed.
+    private readonly strayAtPrint: Uint8Array;
+    private blockStrayCount = 0;
+    private lastStrayCount = -1;
+    private lastStraySpots = -1;
+
+    // Print-space snapshot taken when layer 0 is printed: 1 where the cell was uncarved.
+    private snapshot0Uncarved: Uint8Array | null = null;
+    private finalPrint: Uint8Array | null = null;
+    private lastShown: Uint8Array | null = null;
+
+    // Stroke state.
+    private hasLast = false;
+    private lastX = 0;
+    private lastZ = 0;
+
+    // Flood fill scratch (allocated once).
+    private readonly scratchMask: Uint8Array;
+    private readonly scratchVisited: Uint8Array;
+    private readonly scratchStack: Int32Array;
+
+    constructor(art: Uint8Array) {
+        this.art = new Uint8Array(GRID_CELLS);
+        if (art) {
+            const n = Math.min(art.length, GRID_CELLS);
+            for (let p = 0; p < n; p++) {
+                this.art[p] = art[p];
+            }
+        }
+        this.mirror = getMirrorTable();
+        this.artBlock = new Uint8Array(GRID_CELLS);
+        for (let b = 0; b < GRID_CELLS; b++) {
+            this.artBlock[b] = this.art[this.mirror[b]];
+        }
+        this.carved = new Uint8Array(GRID_CELLS);
+        this.targetMask = new Uint8Array(GRID_CELLS);
+        this.strayAtPrint = new Uint8Array(GRID_CELLS);
+        this.scratchMask = new Uint8Array(GRID_CELLS);
+        this.scratchVisited = new Uint8Array(GRID_CELLS);
+        this.scratchStack = new Int32Array(GRID_CELLS);
+        this.recomputeTargets();
+    }
+
+    // ---- Queries ----
+
+    getLayer(): number {
+        return this.layer;
+    }
+
+    isCarved(i: number, j: number): boolean {
+        if (!inGrid(i, j)) {
+            return false;
+        }
+        return this.carved[j * GRID_W + i] === 1;
+    }
+
+    isTarget(i: number, j: number): boolean {
+        if (this.layer >= 2 || !inGrid(i, j)) {
+            return false;
+        }
+        return this.targetMask[j * GRID_W + i] === 1;
+    }
+
+    getCarvedCount(): number {
+        return this.carvedCount;
+    }
+
+    getTargetCount(): number {
+        return this.targetCount;
+    }
+
+    getRemainingTargetCount(): number {
+        return this.remaining;
+    }
+
+    getClearedPercent(): number {
+        if (this.targetCount === 0) {
+            return 100;
+        }
+        return Math.floor((100 * (this.targetCount - this.remaining)) / this.targetCount);
+    }
+
+    // ---- Strokes ----
+
+    beginStroke(x: number, z: number, radiusCm: number): LastCutStampResult {
+        const result = LastCutCarveState.emptyResult();
+        if (this.layer >= 2) {
+            return result;
+        }
+        if (!isFinite(x) || !isFinite(z)) {
+            return result;
+        }
+        this.stampDisc(x, z, radiusCm, result);
+        this.lastX = x;
+        this.lastZ = z;
+        this.hasLast = true;
+        this.checkCleared(result);
+        return result;
+    }
+
+    continueStroke(x: number, z: number, radiusCm: number): LastCutStampResult {
+        if (this.layer >= 2) {
+            return LastCutCarveState.emptyResult();
+        }
+        if (!this.hasLast) {
+            return this.beginStroke(x, z, radiusCm);
+        }
+        const result = LastCutCarveState.emptyResult();
+        if (!isFinite(x) || !isFinite(z)) {
+            return result;
+        }
+        const spacing =
+            LastCutDefaults.stampSpacingCm > 0 ? LastCutDefaults.stampSpacingCm : DEFAULT_STAMP_SPACING_CM;
+        const ddx = x - this.lastX;
+        const ddz = z - this.lastZ;
+        const d = Math.sqrt(ddx * ddx + ddz * ddz);
+        const steps = Math.max(1, Math.ceil(d / spacing));
+        for (let k = 1; k <= steps; k++) {
+            const t = k / steps;
+            this.stampDisc(this.lastX + ddx * t, this.lastZ + ddz * t, radiusCm, result);
+        }
+        this.lastX = x;
+        this.lastZ = z;
+        this.checkCleared(result);
+        return result;
+    }
+
+    endStroke(): void {
+        this.hasLast = false;
+    }
+
+    // ---- Test print and strays ----
+
+    makeTestPrint(): Uint8Array {
+        const out = new Uint8Array(GRID_CELLS);
+        const mirror = this.mirror;
+        const carved = this.carved;
+        if (this.layer === 0) {
+            for (let p = 0; p < GRID_CELLS; p++) {
+                out[p] = carved[mirror[p]] === 1 ? ArtClass.Paper : ArtClass.Orange;
+            }
+        } else if (this.layer === 1) {
+            const snap = this.snapshot0Uncarved;
+            for (let p = 0; p < GRID_CELLS; p++) {
+                const b = mirror[p];
+                if (carved[b] === 0) {
+                    out[p] = ArtClass.Violet;
+                } else {
+                    out[p] = snap !== null && snap[p] === 1 ? ArtClass.Orange : ArtClass.Paper;
+                }
+            }
+        } else {
+            if (this.finalPrint !== null) {
+                out.set(this.finalPrint);
+            } else {
+                out.fill(ArtClass.Paper);
+            }
+        }
+
+        if (this.layer < 2) {
+            this.strayAtPrint.fill(0);
+            let count = 0;
+            for (let b = 0; b < GRID_CELLS; b++) {
+                if (this.targetMask[b] === 1 && carved[b] === 0) {
+                    this.strayAtPrint[b] = 1;
+                    count++;
+                }
+            }
+            this.lastStrayCount = count;
+            this.lastStraySpots = this.countComponents(this.strayAtPrint);
+            this.blockStrayCount = count;
+        } else {
+            this.strayAtPrint.fill(0);
+            this.lastStrayCount = 0;
+            this.lastStraySpots = 0;
+            this.blockStrayCount = 0;
+        }
+        return out;
+    }
+
+    getTestPrintStrayMask(): Uint8Array {
+        const mask = new Uint8Array(GRID_CELLS);
+        for (let b = 0; b < GRID_CELLS; b++) {
+            if (this.strayAtPrint[b] === 1) {
+                mask[this.mirror[b]] = 1;
+            }
+        }
+        return mask;
+    }
+
+    getBlockStrayMask(): Uint8Array {
+        const mask = new Uint8Array(GRID_CELLS);
+        for (let b = 0; b < GRID_CELLS; b++) {
+            if (this.strayAtPrint[b] === 1 && this.carved[b] === 0) {
+                mask[this.mirror[b]] = 1;
+            }
+        }
+        return mask;
+    }
+
+    getLastTestPrintStrayCount(): number {
+        return this.lastStrayCount;
+    }
+
+    getLastTestPrintStraySpots(): number {
+        return this.lastStraySpots;
+    }
+
+    getBlockStrayCount(): number {
+        return this.blockStrayCount;
+    }
+
+    // ---- Colour prints ----
+
+    printCurrentColour(): LastCutPrintColourResult {
+        const mirror = this.mirror;
+        const carved = this.carved;
+
+        if (this.layer === 0) {
+            const snap = new Uint8Array(GRID_CELLS);
+            for (let p = 0; p < GRID_CELLS; p++) {
+                snap[p] = carved[mirror[p]] === 1 ? 0 : 1;
+            }
+            this.snapshot0Uncarved = snap;
+            const strayCells = this.remaining;
+            const straySpots = this.countUncarvedTargetSpots();
+            this.clearStraySet();
+            this.layer = 1;
+            this.recomputeTargets();
+            if (this.remaining === 0) {
+                this.clearedFlag[1] = true;
+            }
+            return { printedLayer: 0, strayCells: strayCells, straySpots: straySpots, finalPrint: null };
+        }
+
+        if (this.layer === 1) {
+            const strayCells = this.remaining;
+            const straySpots = this.countUncarvedTargetSpots();
+            const snap = this.snapshot0Uncarved;
+            const final = new Uint8Array(GRID_CELLS);
+            for (let p = 0; p < GRID_CELLS; p++) {
+                const b = mirror[p];
+                if (carved[b] === 0) {
+                    final[p] = ArtClass.Violet;
+                } else {
+                    final[p] = snap !== null && snap[p] === 1 ? ArtClass.Orange : ArtClass.Paper;
+                }
+            }
+            this.finalPrint = final;
+            this.clearStraySet();
+            this.layer = 2;
+            this.recomputeTargets();
+            return {
+                printedLayer: 1,
+                strayCells: strayCells,
+                straySpots: straySpots,
+                finalPrint: new Uint8Array(final),
+            };
+        }
+
+        return {
+            printedLayer: 2,
+            strayCells: 0,
+            straySpots: 0,
+            finalPrint: this.getFinalPrint(),
+        };
+    }
+
+    getFinalPrint(): Uint8Array | null {
+        return this.finalPrint !== null ? new Uint8Array(this.finalPrint) : null;
+    }
+
+    setLastShownPrint(classes: Uint8Array): void {
+        this.lastShown = new Uint8Array(classes);
+    }
+
+    getPrintPixelClass(px: number, py: number): number {
+        if (this.lastShown === null || !inGrid(px, py)) {
+            return -1;
+        }
+        const v = this.lastShown[py * GRID_W + px];
+        return v === undefined ? -1 : v;
+    }
+
+    getArtClassAtPrint(px: number, py: number): number {
+        if (!inGrid(px, py)) {
+            return -1;
+        }
+        return this.art[py * GRID_W + px];
+    }
+
+    // ---- Internals ----
+
+    private static emptyResult(): LastCutStampResult {
+        return { carved: 0, strayCarved: 0, layerJustCleared: false };
+    }
+
+    private recomputeTargets(): void {
+        let count = 0;
+        let rem = 0;
+        const layer = this.layer;
+        for (let b = 0; b < GRID_CELLS; b++) {
+            const t = layer < 2 && isTargetClass(layer, this.artBlock[b]);
+            if (t) {
+                this.targetMask[b] = 1;
+                count++;
+                if (this.carved[b] === 0) {
+                    rem++;
+                }
+            } else {
+                this.targetMask[b] = 0;
+            }
+        }
+        this.targetCount = count;
+        this.remaining = rem;
+    }
+
+    private checkCleared(result: LastCutStampResult): void {
+        const layer = this.layer;
+        if (layer < 2 && !this.clearedFlag[layer] && this.targetCount > 0 && this.remaining === 0) {
+            this.clearedFlag[layer] = true;
+            result.layerJustCleared = true;
+        }
+    }
+
+    private clearStraySet(): void {
+        this.strayAtPrint.fill(0);
+        this.blockStrayCount = 0;
+    }
+
+    // Stamps one disc at workbench local (x, z) cm. No allocation inside the cell loop.
+    private stampDisc(x: number, z: number, radiusCm: number, result: LastCutStampResult): void {
+        const r = radiusCm > 0 ? radiusCm : 0;
+        const r2 = r * r;
+        const halfCell = CELL_CM / 2;
+        const iMin = Math.max(0, Math.ceil((x - r + SURFACE_HALF_W_CM - halfCell) / CELL_CM));
+        const iMax = Math.min(GRID_W - 1, Math.floor((x + r + SURFACE_HALF_W_CM - halfCell) / CELL_CM));
+        const jMin = Math.max(0, Math.ceil((z - r + SURFACE_HALF_D_CM - halfCell) / CELL_CM));
+        const jMax = Math.min(GRID_H - 1, Math.floor((z + r + SURFACE_HALF_D_CM - halfCell) / CELL_CM));
+        if (!(iMin <= iMax) || !(jMin <= jMax)) {
+            return;
+        }
+        const carved = this.carved;
+        const targetMask = this.targetMask;
+        const stray = this.strayAtPrint;
+        for (let j = jMin; j <= jMax; j++) {
+            const dz = cellCentreZCm(j) - z;
+            const dz2 = dz * dz;
+            if (dz2 > r2) {
+                continue;
+            }
+            const row = j * GRID_W;
+            for (let i = iMin; i <= iMax; i++) {
+                const dx = cellCentreXCm(i) - x;
+                if (dx * dx + dz2 > r2) {
+                    continue;
+                }
+                const b = row + i;
+                if (carved[b] === 1) {
+                    continue;
+                }
+                carved[b] = 1;
+                this.carvedCount++;
+                result.carved++;
+                if (targetMask[b] === 1) {
+                    this.remaining--;
+                }
+                if (stray[b] === 1) {
+                    this.blockStrayCount--;
+                    result.strayCarved++;
+                }
+            }
+        }
+    }
+
+    // Spots formed by the current layer targets that are still uncarved.
+    private countUncarvedTargetSpots(): number {
+        const mask = this.scratchMask;
+        for (let b = 0; b < GRID_CELLS; b++) {
+            mask[b] = this.targetMask[b] === 1 && this.carved[b] === 0 ? 1 : 0;
+        }
+        return this.countComponents(mask);
+    }
+
+    // Number of 8-connected components of non-zero cells in a BLOCK-indexed mask.
+    // Iterative flood fill with an Int32Array stack, no recursion.
+    private countComponents(mask: Uint8Array): number {
+        const visited = this.scratchVisited;
+        const stack = this.scratchStack;
+        visited.fill(0);
+        let spots = 0;
+        for (let s = 0; s < GRID_CELLS; s++) {
+            if (mask[s] === 0 || visited[s] === 1) {
+                continue;
+            }
+            spots++;
+            let top = 0;
+            visited[s] = 1;
+            stack[top++] = s;
+            while (top > 0) {
+                const c = stack[--top];
+                const ci = c % GRID_W;
+                const cj = (c - ci) / GRID_W;
+                for (let dj = -1; dj <= 1; dj++) {
+                    const nj = cj + dj;
+                    if (nj < 0 || nj >= GRID_H) {
+                        continue;
+                    }
+                    for (let di = -1; di <= 1; di++) {
+                        if (di === 0 && dj === 0) {
+                            continue;
+                        }
+                        const ni = ci + di;
+                        if (ni < 0 || ni >= GRID_W) {
+                            continue;
+                        }
+                        const n = nj * GRID_W + ni;
+                        if (mask[n] !== 0 && visited[n] === 0) {
+                            visited[n] = 1;
+                            stack[top++] = n;
+                        }
+                    }
+                }
+            }
+        }
+        return spots;
+    }
+}

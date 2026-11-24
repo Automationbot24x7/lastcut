@@ -1,0 +1,86 @@
+- !<AssetImportMetadata/066ee6d1-1aec-46e0-bf28-aff93bb32fa9>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 96b812a4-fccd-4d25-ac32-81f0b077cb12
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 96b812a4-fccd-4d25-ac32-81f0b077cb12
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 74b3652a-a1e8-48bc-ae0b-f4ccea2d827d
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/74b3652a-a1e8-48bc-ae0b-f4ccea2d827d>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 2e8dbc03-b061-4ba0-acde-86340634d77f
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    audio: false
+    blockStrayVisual: false
+    carveController: false
+    carveSurfaceVisual: false
+    controls: false
+    debugColliders: false
+    guideColour: false
+    inkFlashSeconds: false
+    orangeInk: false
+    paperColour: false
+    printSheet: false
+    swatchOrange: false
+    swatchViolet: false
+    violetInk: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - carveController: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
+      printSheet: !<MappingBased.AssignableType_2> 00000000-0000-0000-0000-000000000000
+      audio: !<MappingBased.AssignableType_3> 00000000-0000-0000-0000-000000000000
+      controls: !<MappingBased.AssignableType_4> 00000000-0000-0000-0000-000000000000
+      carveSurfaceVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      blockStrayVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
+      swatchOrange: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      swatchViolet: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      orangeInk: !<Vec3> {x: 1.000000, y: 0.550000, z: 0.120000}
+      violetInk: !<Vec3> {x: 0.620000, y: 0.380000, z: 1.000000}
+      paperColour: !<Vec3> {x: 0.100000, y: 0.100000, z: 0.140000}
+      guideColour: !<Vec3> {x: 0.350000, y: 1.000000, z: 0.950000}
+      inkFlashSeconds: 0.800000
+      debugColliders: false
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input AssignableType_1 carveController {"hint":"LastCutCarveController on CarveSurface"}'
+    - '// @input AssignableType_2 printSheet {"hint":"LastCutPrintSheet on LastCutWorkbench"}'
+    - '// @input AssignableType_3 audio {"hint":"LastCutAudio on LastCutAudio"}'
+    - '// @input AssignableType_4 controls {"hint":"LastCutControlsUI on LastCutControls"}'
+    - '// @input Component.RenderMeshVisual carveSurfaceVisual {"hint":"RenderMeshVisual on CarveSurface"}'
+    - '// @input Component.RenderMeshVisual blockStrayVisual {"hint":"RenderMeshVisual on BlockStrayMarks"}'
+    - '// @input SceneObject swatchOrange {"hint":"SwatchOrange marker"}'
+    - '// @input SceneObject swatchViolet {"hint":"SwatchViolet marker"}'
+    - '// @input vec3 orangeInk = {1,0.55,0.12} {"widget":"color"}'
+    - '// @input vec3 violetInk = {0.62,0.38,1} {"widget":"color"}'
+    - '// @input vec3 paperColour = {0.1,0.1,0.14} {"widget":"color"}'
+    - '// @input vec3 guideColour = {0.35,1,0.95} {"widget":"color"}'
+    - '// @input float inkFlashSeconds = 0.8 {"hint":"Seconds the block shows the ink colour after Print this colour", "widget":"slider", "min":0.2, "max":2, "step":0.05}'
+    - '// @input bool debugColliders {"hint":"Wireframe every collider for hit-zone checks (preview restart)"}'

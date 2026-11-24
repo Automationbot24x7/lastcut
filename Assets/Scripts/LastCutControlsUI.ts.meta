@@ -1,0 +1,56 @@
+- !<AssetImportMetadata/dd48ae9a-954c-4a6a-a6c3-f012013c5812>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> aa510e08-e814-4e2b-a467-0a4edeac4a68
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> aa510e08-e814-4e2b-a467-0a4edeac4a68
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> e0c311ac-8b10-4a1a-b318-d93ba24f979e
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/e0c311ac-8b10-4a1a-b318-d93ba24f979e>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 29bc7146-0250-4e0a-81ce-3264f18c6218
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    buttonTextSize: false
+    panelColour: false
+    statusColour: false
+    statusTextSize: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - statusColour: !<Vec4> {x: 0.960000, y: 0.940000, z: 0.900000, w: 1.000000}
+      panelColour: !<Vec4> {x: 0.090000, y: 0.100000, z: 0.130000, w: 0.850000}
+      statusTextSize: !<float> 16.000000
+      buttonTextSize: !<float> 15.000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input vec4 statusColour = {0.96,0.94,0.9,1} {"hint":"Status line colour. Keep it light: the Specs display is additive, dark text disappears.", "widget":"color"}'
+    - '// @input vec4 panelColour = {0.09,0.1,0.13,0.85} {"hint":"Panel backing colour and opacity (dark and translucent reads best).", "widget":"color"}'
+    - '// @input float statusTextSize = 18 {"hint":"Status line text size in font units, tuned for the ~37 cm viewing distance.", "widget":"slider", "min":10, "max":30, "step":0.5}'
+    - '// @input float buttonTextSize = 17 {"hint":"Button label text size in font units, tuned for the ~37 cm viewing distance.", "widget":"slider", "min":10, "max":30, "step":0.5}'
