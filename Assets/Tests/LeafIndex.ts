@@ -1,6 +1,7 @@
 /**
  * LeafIndex: registers the LastCut LEAF scenarios (one per done criterion in
- * devpost/design-brief.md, plus c6 for sliding and turning the block). Run them from the LEAF panel or the LEAF MCP tools.
+ * devpost/design-brief.md, plus c6 for sliding and turning the block and c7 for Glasses view).
+ * Run them from the LEAF panel or the LEAF MCP tools.
  */
 import {scenariosIndex} from "Leaf.lspkg/Scenarios/decorator/ScenarioIndexDecorator"
 import {ScenarioMetadata} from "Leaf.lspkg/Scenarios/scenario/ScenarioMetadata"
@@ -10,6 +11,7 @@ import {C3TestPrintShowsMissedRidge} from "./C3TestPrintShowsMissedRidge"
 import {C4FixRidgeCleanPrintNextColour} from "./C4FixRidgeCleanPrintNextColour"
 import {C5FinalTwoColourPrint} from "./C5FinalTwoColourPrint"
 import {C6GrabSlideTurnBlock} from "./C6GrabSlideTurnBlock"
+import {C7GlassesView} from "./C7GlassesView"
 
 @component
 export class LeafIndex extends BaseScriptComponent {
@@ -21,5 +23,6 @@ export class LeafIndex extends BaseScriptComponent {
     {id: "c4-fix-ridge-clean-print-next-colour", typename: C4FixRidgeCleanPrintNextColour.getTypeName()},
     {id: "c5-final-two-colour-print", typename: C5FinalTwoColourPrint.getTypeName()},
     {id: "c6-grab-slide-turn-block", typename: C6GrabSlideTurnBlock.getTypeName()},
+    {id: "c7-glasses-view", typename: C7GlassesView.getTypeName()},
   ]
 }

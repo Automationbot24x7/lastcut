@@ -1,10 +1,13 @@
 // LastCutCarveController: component on the CarveSurface SceneObject (child of BlockRig).
 // Owns: InteractionKit Interactable subscriptions on the carving area, the ray-to-plane hit
-// in block-frame cm, stroke calls into the bound LastCutCarveState, the hover cursor ring,
-// and feeding the gouge, shavings and scrape (LastCutCarveFX).
+// in block-frame cm, the lazy-mouse filter on the drag (the gouge tip trails the pointer on a
+// short string, so a shaky drag becomes a smooth cut), stroke calls into the bound
+// LastCutCarveState, the hover cursor ring (tinted cool while the edge snap holds the cut to
+// the guide, warm when the tip has strayed far enough to cut for real), and feeding the
+// gouge, shavings and scrape (LastCutCarveFX).
 // Inputs: blockFrame (BlockRig: origin at the centre of the carving area, moves when the
 // block is slid or turned), cursor (CarveCursor ring object, child of BlockRig), cursorVisual,
-// fx (LastCutCarveFX), brushRadiusCm (gouge radius in cm).
+// fx (LastCutCarveFX), brushRadiusCm (gouge radius in cm), lazyRadiusCm, snapCm.
 // Must not: render textures, fold the print, or set status. LastCutMain reacts to
 // onStrokeStart and onCarveChanged. onAwake touches nothing outside this component.
 
@@ -13,7 +16,7 @@ import { InteractorEvent, DragInteractorEvent } from "InteractionKit.lspkg/Core/
 import { Interactor } from "InteractionKit.lspkg/Core/Interactor/Interactor"
 import Event, { PublicApi } from "InteractionKit.lspkg/Utils/Event"
 import { SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, SURFACE_Y_CM } from "./LastCutArtwork"
-import { LastCutLayout } from "./LastCutSceneContracts"
+import { LastCutLayout, LastCutDefaults } from "./LastCutSceneContracts"
 import { LastCutCarveState, LastCutStampResult } from "./LastCutCarveState"
 import { LastCutCarveFX } from "./LastCutCarveFX"
 import { buildRingXZ } from "./LastCutMeshes"
@@ -41,6 +44,16 @@ export class LastCutCarveController extends BaseScriptComponent {
   @hint("Gouge radius in cm")
   brushRadiusCm: number = 0.6
 
+  @input
+  @widget(new SliderWidget(0.0, 1.0, 0.05))
+  @hint("Lazy-mouse string in cm: the gouge follows the pointer once it is pulled this far (0 = off)")
+  lazyRadiusCm: number = 0.3
+
+  @input
+  @widget(new SliderWidget(0.0, 0.6, 0.05))
+  @hint("Edge snap in cm: the cut stops at the guide line while the tip is within this distance (0 = off)")
+  snapCm: number = 0.3
+
   private readonly strokeStartEvent: Event<void> = new Event<void>()
   public readonly onStrokeStart: PublicApi<void> = this.strokeStartEvent
 
@@ -52,6 +65,10 @@ export class LastCutCarveController extends BaseScriptComponent {
   private wired: boolean = false
   private strokeActive: boolean = false
   private carvingEnabled: boolean = true
+  // Smoothed gouge tip (block-frame cm) while a stroke is active.
+  private brush: vec3 | null = null
+  private cursorMat: Material | null = null
+  private guidedShown: number = -1
 
   onAwake(): void {
     if (!this.blockFrame || !this.cursor || !this.cursorVisual) {
@@ -65,6 +82,7 @@ export class LastCutCarveController extends BaseScriptComponent {
   // Stores the carve state. Called by LastCutMain from its OnStart.
   bind(state: LastCutCarveState): void {
     this.state = state
+    state.setSnapCm(this.snapCm >= 0 ? this.snapCm : LastCutDefaults.snapCm)
   }
 
   // false: ends any active stroke and hides the cursor and gouge.
@@ -74,6 +92,7 @@ export class LastCutCarveController extends BaseScriptComponent {
       if (this.strokeActive) {
         if (this.state) this.state.endStroke()
         this.strokeActive = false
+        this.brush = null
       }
       if (this.cursor) this.cursor.enabled = false
       if (this.fx) this.fx.setEnabled(false)
@@ -87,6 +106,10 @@ export class LastCutCarveController extends BaseScriptComponent {
   private onStart(): void {
     if (!this.wired) return
     this.cursorVisual.mesh = buildRingXZ(this.brushRadiusCm, LastCutLayout.cursorRingWidthCm)
+    if (this.cursorVisual.mainMaterial) {
+      this.cursorMat = this.cursorVisual.mainMaterial.clone()
+      this.cursorVisual.mainMaterial = this.cursorMat
+    }
     this.cursor.enabled = false
 
     this.interactable = this.getSceneObject().getComponent(Interactable.getTypeName())
@@ -151,17 +174,37 @@ export class LastCutCarveController extends BaseScriptComponent {
     if (result && result.carved > 0) this.carveChangedEvent.invoke(result)
   }
 
+  // Lazy-mouse filter: the tip moves only once the pointer pulls the string taut, then
+  // follows at string length. Small shakes are absorbed and corners come out round.
+  private pullBrush(hit: vec3): vec3 {
+    if (this.brush === null) {
+      this.brush = hit
+      return hit
+    }
+    const L = Math.max(0, this.lazyRadiusCm)
+    const dx = hit.x - this.brush.x
+    const dz = hit.z - this.brush.z
+    const d = Math.sqrt(dx * dx + dz * dz)
+    if (d > L && d > 1e-6) {
+      const k = (d - L) / d
+      this.brush = new vec3(this.brush.x + dx * k, hit.y, this.brush.z + dz * k)
+    }
+    return this.brush
+  }
+
   private handleTriggerStart(e: InteractorEvent): void {
     if (!this.isMine(e) || !this.state || !this.carvingEnabled) return
     this.strokeStartEvent.invoke()
     this.strokeActive = true
+    this.brush = null
     const hit = this.computeHit(e.interactor)
     if (this.fx) this.fx.strokeStart(hit)
     if (hit) {
-      const r = this.state.beginStroke(hit.x, hit.z, this.brushRadiusCm)
-      if (this.fx) this.fx.strokeMove(hit, r.carved)
+      const tip = this.pullBrush(hit)
+      const r = this.state.beginStroke(tip.x, tip.z, this.brushRadiusCm)
+      if (this.fx) this.fx.strokeMove(tip, r.carved)
       this.emit(r)
-      this.placeCursor(hit)
+      this.placeCursor(tip)
     }
   }
 
@@ -169,13 +212,18 @@ export class LastCutCarveController extends BaseScriptComponent {
     if (!this.isMine(e) || !this.state || !this.carvingEnabled || !this.strokeActive) return
     const hit = this.computeHit(e.interactor)
     if (hit) {
-      const r = this.state.continueStroke(hit.x, hit.z, this.brushRadiusCm)
-      if (this.fx) this.fx.strokeMove(hit, r.carved)
+      const fresh = this.brush === null
+      const tip = this.pullBrush(hit)
+      const r = fresh
+        ? this.state.beginStroke(tip.x, tip.z, this.brushRadiusCm)
+        : this.state.continueStroke(tip.x, tip.z, this.brushRadiusCm)
+      if (this.fx) this.fx.strokeMove(tip, r.carved)
       this.emit(r)
-      this.placeCursor(hit)
+      this.placeCursor(tip)
     } else {
       // Ray left the surface: break the segment. The next valid point stamps a fresh disc.
       this.state.endStroke()
+      this.brush = null
     }
   }
 
@@ -183,12 +231,17 @@ export class LastCutCarveController extends BaseScriptComponent {
     if (!this.isMine(e) || !this.state || !this.carvingEnabled || !this.strokeActive) return
     const hit = this.computeHit(e.interactor)
     if (hit) {
-      const r = this.state.continueStroke(hit.x, hit.z, this.brushRadiusCm)
-      if (this.fx) this.fx.strokeMove(hit, r.carved)
+      const fresh = this.brush === null
+      const tip = this.pullBrush(hit)
+      const r = fresh
+        ? this.state.beginStroke(tip.x, tip.z, this.brushRadiusCm)
+        : this.state.continueStroke(tip.x, tip.z, this.brushRadiusCm)
+      if (this.fx) this.fx.strokeMove(tip, r.carved)
       this.emit(r)
     }
     this.state.endStroke()
     this.strokeActive = false
+    this.brush = null
     if (this.fx) this.fx.strokeEnd()
   }
 
@@ -196,6 +249,7 @@ export class LastCutCarveController extends BaseScriptComponent {
     if (!this.state || !this.carvingEnabled || !this.strokeActive) return
     this.state.endStroke()
     this.strokeActive = false
+    this.brush = null
     if (this.fx) this.fx.strokeEnd()
   }
 
@@ -217,6 +271,17 @@ export class LastCutCarveController extends BaseScriptComponent {
   private placeCursor(hit: vec3): void {
     this.cursor.enabled = true
     this.cursor.getTransform().setLocalPosition(new vec3(hit.x, LastCutLayout.cursorY, hit.z))
+    // Cool white while the snap keeps the cut on the guide, warm amber when it would cut for real.
+    const guided = this.state && this.state.isGuidedAt(hit.x, hit.z) ? 1 : 0
+    if (this.cursorMat && guided !== this.guidedShown) {
+      this.guidedShown = guided
+      this.cursorMat.mainPass.baseColor = guided === 1 ? new vec4(0.85, 1.0, 1.0, 0.95) : new vec4(1.0, 0.72, 0.3, 0.95)
+    }
+  }
+
+  /** True while the cursor shows that the cut is held to the guide (read-only, for tests). */
+  isCursorGuided(): boolean {
+    return this.guidedShown === 1
   }
 
   private hideCursor(): boolean {

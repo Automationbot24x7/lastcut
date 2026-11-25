@@ -12,9 +12,11 @@
  *    Block index = j * GRID_W + i.
  *  - Print pixel (px, py): x right, y down, py 0 = top row as the print is read.
  *    Print index = py * GRID_W + px.
- *  - Mirror: the paper is laid face down on the block and turned over sideways onto the
- *    mat to the right, so the print is the block flipped left to right:
- *    block (i, j) prints at (px = GRID_W - 1 - i, py = j). Top stays top.
+ *  - Mirror: the paper is laid face down on the block, hinged along the block's far edge,
+ *    and turned up over that edge to stand behind the block facing the user. Turning a
+ *    sheet over the far edge flips it top to bottom, so the block carries the picture
+ *    upside down and mirrored, and the print reads the right way round:
+ *    block (i, j) prints at (px = i, py = GRID_H - 1 - j). Left stays left.
  *
  * Inputs: none (plain module, pure logic).
  *
@@ -23,15 +25,15 @@
  */
 import { ART_DATA_W, ART_DATA_H, ART_DATA_RLE } from "./LastCutArtData";
 
-export const GRID_W = 200;
-export const GRID_H = 150;
+export const GRID_W = 160;
+export const GRID_H = 120;
 export const GRID_CELLS = GRID_W * GRID_H;
 /** Cell size in cm (1 mm). */
 export const CELL_CM = 0.1;
 
 /** Half extents of the carving area in block-frame cm. */
-export const SURFACE_HALF_W_CM = 10;
-export const SURFACE_HALF_D_CM = 7.5;
+export const SURFACE_HALF_W_CM = 8;
+export const SURFACE_HALF_D_CM = 6;
 /** Block-frame y of the carving plane (the carved overlay sits just above the lino top). */
 export const SURFACE_Y_CM = 0.02;
 
@@ -69,7 +71,7 @@ export function buildArtClassGrid(): Uint8Array {
 
 /** Block cell (i, j) to print pixel. Self-inverse. */
 export function blockToPrint(i: number, j: number): { px: number; py: number } {
-    return { px: GRID_W - 1 - i, py: j };
+    return { px: i, py: GRID_H - 1 - j };
 }
 
 /** Print pixel (px, py) to block cell. Same mirror, applied through blockToPrint. */

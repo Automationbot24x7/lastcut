@@ -1,22 +1,26 @@
 // LastCutControlsUI.ts
 //
-// Owns: the LastCutControls panel. A UIKit RoundedRectangle backing, the StatusText line and
-// the three UIKit Buttons (TestPrintButton, PrintColourButton, ShowFinishedButton), laid out
-// with UIKit FlexLayout (a column holding the status line above a row of three buttons).
+// Owns: the LastCutControls tray at the block's near edge. A UIKit RoundedRectangle backing,
+// the StatusText line (with a MarkerAnchor slot at its left end, where LastCutMain docks the
+// colour marker), the three UIKit Buttons (TestPrintButton, PrintColourButton,
+// ShowFinishedButton) and the GlassesViewButton toggle, laid out with UIKit FlexLayout (a
+// column holding the status line above a row of buttons). Craft icons: a peeling print for
+// Test print, a brayer for Print this colour, an eye for Show finished picture, glasses for
+// Glasses view (drawn by tools/make_icons.py).
 // It is a passive view: it shows the status string it is given, greys out the Print button
-// on request, and reports presses through three events.
+// on request, and reports presses through events.
 //
 // @inputs (look only): statusColour, panelColour, statusTextSize, buttonTextSize.
 //
 // Host contract: attach to LastCutControls. Child hosts named StatusText, TestPrintButton,
-// PrintColourButton and ShowFinishedButton are adopted by name when they are authored in the
+// PrintColourButton, ShowFinishedButton and GlassesViewButton are adopted by name when they are authored in the
 // scene (anywhere under LastCutControls) and created otherwise, so the exact names that LEAF
 // looks up always exist. Each Button keeps its Interactable on the object with that name.
 //
 // Must not: hold domain state, decide what the status says, play audio, or reach into other
 // components. LastCutMain subscribes to the events in its OnStart and calls the setters.
 //
-// Size: about 450 lines because the panel is composed in code (backing, flex layout, three
+// Size: about 500 lines because the panel is composed in code (backing, flex layout, four
 // icon buttons with pinch-only targeting) against the installed UIKit 4.0 declarations,
 // with no shared helper module; it is still one passive view.
 
@@ -38,42 +42,50 @@ const STATUS_NAME = "StatusText"
 const TEST_PRINT_NAME = "TestPrintButton"
 const PRINT_COLOUR_NAME = "PrintColourButton"
 const SHOW_FINISHED_NAME = "ShowFinishedButton"
+const GLASSES_VIEW_NAME = "GlassesViewButton"
+const MARKER_ANCHOR_NAME = "MarkerAnchor"
 
 // ---- Button labels ----
 const TEST_PRINT_LABEL = "Test print"
 const PRINT_COLOUR_LABEL = "Print this colour"
 const SHOW_FINISHED_LABEL = "Show finished picture"
+const GLASSES_VIEW_LABEL = "Glasses"
 
 // ---- Layout (local cm) ----
-// The whole panel must stay within 16.5 x 6 cm: at its depth (about 37 cm from the eyes) the
-// view is only about 17 cm wide, and a taller panel would hide the near edge of the block.
-// These are layout invariants, not look knobs.
-const PANEL_W = 16.4
-const PANEL_H = 5.8
-const PANEL_CORNER_CM = 0.8
-const PANEL_BORDER_CM = 0.08
-const PAD_X = 0.4
-const PAD_Y = 0.35
-const ROW_GAP = 0.3
-const STATUS_H = 1.4
-const BUTTON_GAP = 0.3
-const INNER_W = PANEL_W - 2 * PAD_X // 15.6
-const BUTTON_H = PANEL_H - 2 * PAD_Y - STATUS_H - ROW_GAP // 3.4
-const BUTTON_W = (INNER_W - 2 * BUTTON_GAP) / 3 // 5.0
-const BUTTON_DEPTH = 1
-const ICON_CM = 1.3
-const BUTTON_CONTENT_SPACING = 0.2
-const BUTTON_CONTENT_PAD_X = 0.3
-const BUTTON_CONTENT_PAD_Y = 0.35
+// Under 60% of the round 1 panel's area (16.4 x 5.8) and narrower than the block (17.6 cm),
+// so block, proof and tray fit one 30 x 37 degree view from a seat about 55 cm away. Every
+// label fits its button on one line at these sizes (a wrapped second line would be cut
+// off). These are layout invariants, not look knobs.
+const PANEL_W = 15.8
+const PANEL_H = 3.5
+const PANEL_CORNER_CM = 0.55
+const PANEL_BORDER_CM = 0.06
+const PAD_X = 0.3
+const PAD_Y = 0.22
+const ROW_GAP = 0.14
+const STATUS_H = 0.86
+const BUTTON_GAP = 0.2
+const INNER_W = PANEL_W - 2 * PAD_X // 15.2
+const BUTTON_H = PANEL_H - 2 * PAD_Y - STATUS_H - ROW_GAP // 2.06
+const TOGGLE_W = 2.5
+const BUTTON_W = (INNER_W - 3 * BUTTON_GAP - TOGGLE_W) / 3 // 4.03
+const BUTTON_DEPTH = 0.6
+const ICON_CM = 0.78
+const BUTTON_CONTENT_SPACING = 0.1
+const BUTTON_CONTENT_PAD_X = 0.15
+const BUTTON_CONTENT_PAD_Y = 0.2
+// The colour marker (swatches and "Colour 1 of 2") docks at the left of the status line.
+const MARKER_W = 3.8
 // One +Z lift for the layer stacked on the backing (status text and buttons). Flex keeps Z,
 // so this is set once on the content host and never per nesting level.
 const CONTENT_Z = 0.1
 
 // ---- Look defaults ----
-// Text sizes are font units, scaled from the Specs type scale (Body 39, Button 39 at 110 cm)
-// to the ~37 cm viewing distance of this panel, then nudged up for the tilted reading angle.
-const DEFAULT_STATUS_TEXT_SIZE = 18
-const DEFAULT_BUTTON_TEXT_SIZE = 17
+// Text sizes are font units, sized so the longest label ("Show finished picture") fits its
+// 4 cm button on one line and the status line fits beside the colour marker, read from
+// about 50 cm.
+const DEFAULT_STATUS_TEXT_SIZE = 13.5
+const DEFAULT_BUTTON_TEXT_SIZE = 12.5
 const DEFAULT_STATUS_COLOUR = new vec4(0.96, 0.94, 0.9, 1)
 const DEFAULT_PANEL_COLOUR = new vec4(0.09, 0.1, 0.13, 0.85)
 const PANEL_BORDER_COLOUR = new vec4(0.55, 0.58, 0.66, 0.55)
@@ -96,19 +108,20 @@ export class LastCutControlsUI extends BaseScriptComponent {
   panelColour: vec4 = new vec4(0.09, 0.1, 0.13, 0.85)
 
   @input
-  @widget(new SliderWidget(10, 30, 0.5))
-  @hint("Status line text size in font units, tuned for the ~37 cm viewing distance.")
-  statusTextSize: number = 18
+  @widget(new SliderWidget(0, 30, 0.5))
+  @hint("Status line text size in font units (0 = layout default).")
+  statusTextSize: number = 0
 
   @input
-  @widget(new SliderWidget(10, 30, 0.5))
-  @hint("Button label text size in font units, tuned for the ~37 cm viewing distance.")
-  buttonTextSize: number = 17
+  @widget(new SliderWidget(0, 30, 0.5))
+  @hint("Button label text size in font units (0 = layout default).")
+  buttonTextSize: number = 0
 
   // Emitters are created in field initialisers so LastCutMain can subscribe in its OnStart.
   private readonly testPrintEvent: Event<void> = new Event<void>()
   private readonly printColourEvent: Event<void> = new Event<void>()
   private readonly showFinishedEvent: Event<void> = new Event<void>()
+  private readonly glassesViewEvent: Event<boolean> = new Event<boolean>()
 
   /** Fires when the Test print button is pinched. */
   public readonly onTestPrint: PublicApi<void> = this.testPrintEvent.publicApi()
@@ -116,12 +129,17 @@ export class LastCutControlsUI extends BaseScriptComponent {
   public readonly onPrintColour: PublicApi<void> = this.printColourEvent.publicApi()
   /** Fires when the Show finished picture button is pinched. */
   public readonly onShowFinished: PublicApi<void> = this.showFinishedEvent.publicApi()
+  /** Fires with the new state when the Glasses view toggle is pinched. */
+  public readonly onGlassesView: PublicApi<boolean> = this.glassesViewEvent.publicApi()
 
   private canvasController: CanvasController | null = null
   private statusText: Text | null = null
   private testPrintButton: Button | null = null
   private printColourButton: Button | null = null
   private showFinishedButton: Button | null = null
+  private glassesViewButton: Button | null = null
+  private markerAnchor: SceneObject | null = null
+  private glassesOn: boolean = false
 
   private statusValue: string = ""
   private statusWasSet: boolean = false
@@ -167,6 +185,21 @@ export class LastCutControlsUI extends BaseScriptComponent {
     return this.printColourEnabled
   }
 
+  /** The slot at the left of the status line where the colour marker docks. */
+  public getMarkerAnchor(): SceneObject | null {
+    return this.markerAnchor
+  }
+
+  /** Whether the Glasses view toggle is on. */
+  public isGlassesViewOn(): boolean {
+    return this.glassesOn
+  }
+
+  /** Panel size in cm (width, height), for placing the tray. */
+  public getPanelSize(): vec2 {
+    return new vec2(PANEL_W, PANEL_H)
+  }
+
   // ---- Build ----
 
   private build(): void {
@@ -188,9 +221,10 @@ export class LastCutControlsUI extends BaseScriptComponent {
 
     // Icons are loaded here, never at module top level, so a missing file cannot take the
     // whole component down. A missing icon falls back to a text-only button.
-    const printIcon = this.loadIcon("print", () => requireAsset("../Icons/print.png") as Texture)
-    const paintIcon = this.loadIcon("format_paint", () => requireAsset("../Icons/format_paint.png") as Texture)
-    const photoIcon = this.loadIcon("photo", () => requireAsset("../Icons/photo.png") as Texture)
+    const peelIcon = this.loadIcon("lc_peel_sheet", () => requireAsset("../Icons/lc_peel_sheet.png") as Texture)
+    const brayerIcon = this.loadIcon("lc_brayer", () => requireAsset("../Icons/lc_brayer.png") as Texture)
+    const eyeIcon = this.loadIcon("lc_finished_eye", () => requireAsset("../Icons/lc_finished_eye.png") as Texture)
+    const glassesIcon = this.loadIcon("lc_glasses", () => requireAsset("../Icons/lc_glasses.png") as Texture)
 
     // Backing plate (first child, so it draws first under the Canvas).
     const backing = this.findOrCreateChild(root, "PanelBacking")
@@ -213,16 +247,46 @@ export class LastCutControlsUI extends BaseScriptComponent {
     column.justifyContent = FlexJustify.Center
     column.alignItems = FlexAlign.Stretch
 
-    // Status line on top.
-    const statusObject = this.adoptOrCreate(root, STATUS_NAME, content)
+    // Status line on top: a row holding the colour marker's slot, then the status text.
+    const statusRow = this.findOrCreateChild(content, "StatusRow")
+    this.resetHost(statusRow, 0)
+    const statusRowItem = this.getOrAdd<FlexItem>(statusRow, FlexItem.getTypeName())
+    statusRowItem.overrideWidth = INNER_W
+    statusRowItem.overrideHeight = STATUS_H
+    statusRowItem.flexGrow = 0
+    statusRowItem.flexShrink = 0
+    const statusFlex = this.getOrAdd<FlexLayout>(statusRow, FlexLayout.getTypeName())
+    statusFlex.autoDiscoverItemsOnStart = false // required before addItems
+    statusFlex.direction = FlexDirection.Row
+    statusFlex.width = INNER_W
+    statusFlex.height = STATUS_H
+    statusFlex.columnGap = 0
+    statusFlex.justifyContent = FlexJustify.Start
+    statusFlex.alignItems = FlexAlign.Center
+    column.addItems([statusRowItem])
+
+    const slot = this.findOrCreateChild(statusRow, "MarkerSlot")
+    this.resetHost(slot, 0)
+    const slotItem = this.getOrAdd<FlexItem>(slot, FlexItem.getTypeName())
+    slotItem.overrideWidth = MARKER_W
+    slotItem.overrideHeight = STATUS_H
+    slotItem.flexGrow = 0
+    slotItem.flexShrink = 0
+    // The marker's origin is its first swatch: sit it near the slot's left end.
+    const anchor = this.findOrCreateChild(slot, MARKER_ANCHOR_NAME)
+    anchor.getTransform().setLocalRotation(quat.quatIdentity())
+    anchor.getTransform().setLocalScale(vec3.one())
+    anchor.getTransform().setLocalPosition(new vec3(-MARKER_W * 0.5 + 0.45, 0, 0.02))
+    this.markerAnchor = anchor
+
+    const statusObject = this.adoptOrCreate(root, STATUS_NAME, statusRow)
     this.statusText = this.buildStatusText(statusObject)
     const statusItem = this.getOrAdd<FlexItem>(statusObject, FlexItem.getTypeName())
-    statusItem.overrideWidth = INNER_W
+    statusItem.overrideWidth = INNER_W - MARKER_W
     statusItem.overrideHeight = STATUS_H
     statusItem.flexGrow = 0
     statusItem.flexShrink = 0
-    statusItem.alignSelf = FlexAlignSelf.Stretch
-    column.addItems([statusItem])
+    statusFlex.addItems([slotItem, statusItem])
 
     // Row of three big pinch buttons below.
     const row = this.findOrCreateChild(content, "ButtonRow")
@@ -242,16 +306,22 @@ export class LastCutControlsUI extends BaseScriptComponent {
     rowFlex.alignItems = FlexAlign.Center
     column.addItems([rowItem])
 
-    this.testPrintButton = this.buildButton(root, row, rowFlex, TEST_PRINT_NAME, TEST_PRINT_LABEL, printIcon, () => {
+    this.testPrintButton = this.buildButton(root, row, rowFlex, TEST_PRINT_NAME, TEST_PRINT_LABEL, peelIcon, BUTTON_W, false, () => {
       this.testPrintEvent.invoke()
     })
-    this.printColourButton = this.buildButton(root, row, rowFlex, PRINT_COLOUR_NAME, PRINT_COLOUR_LABEL, paintIcon, () => {
+    this.printColourButton = this.buildButton(root, row, rowFlex, PRINT_COLOUR_NAME, PRINT_COLOUR_LABEL, brayerIcon, BUTTON_W, false, () => {
       if (this.printColourEnabled) {
         this.printColourEvent.invoke()
       }
     })
-    this.showFinishedButton = this.buildButton(root, row, rowFlex, SHOW_FINISHED_NAME, SHOW_FINISHED_LABEL, photoIcon, () => {
+    this.showFinishedButton = this.buildButton(root, row, rowFlex, SHOW_FINISHED_NAME, SHOW_FINISHED_LABEL, eyeIcon, BUTTON_W, false, () => {
       this.showFinishedEvent.invoke()
+    })
+    // Glasses view: a toggle. It stays lit while on.
+    this.glassesViewButton = this.buildButton(root, row, rowFlex, GLASSES_VIEW_NAME, GLASSES_VIEW_LABEL, glassesIcon, TOGGLE_W, true, () => {
+      const btn = this.glassesViewButton
+      this.glassesOn = btn && !isNull(btn) ? btn.isOn : !this.glassesOn
+      this.glassesViewEvent.invoke(this.glassesOn)
     })
 
     // Apply any state pushed before the build (or keep the default enabled state).
@@ -290,7 +360,7 @@ export class LastCutControlsUI extends BaseScriptComponent {
     text.horizontalOverflow = HorizontalOverflow.Wrap
     text.verticalOverflow = VerticalOverflow.Shrink
     text.textFill.color = this.resolveColour(this.statusColour, DEFAULT_STATUS_COLOUR)
-    text.layoutRect = Rect.create(-INNER_W * 0.5, INNER_W * 0.5, -STATUS_H * 0.5, STATUS_H * 0.5)
+    text.layoutRect = Rect.create(-(INNER_W - MARKER_W) * 0.5, (INNER_W - MARKER_W) * 0.5, -STATUS_H * 0.5, STATUS_H * 0.5)
     // A status pushed before the build wins; otherwise keep any text authored on the host.
     text.text = this.statusWasSet ? this.statusValue : authoredText
     return text
@@ -303,6 +373,8 @@ export class LastCutControlsUI extends BaseScriptComponent {
     name: string,
     label: string,
     icon: Texture | null,
+    width: number,
+    toggle: boolean,
     onPress: () => void
   ): Button {
     const host = this.adoptOrCreate(root, name, row)
@@ -314,7 +386,10 @@ export class LastCutControlsUI extends BaseScriptComponent {
     }
     // Variant before size and before initialize: the visual is picked at init time.
     button.setVariant({theme: UI_THEME, shape: BUTTON_SHAPE, style: BUTTON_STYLE})
-    button.size = new vec3(BUTTON_W, BUTTON_H, BUTTON_DEPTH)
+    button.size = new vec3(width, BUTTON_H, BUTTON_DEPTH)
+    if (toggle) {
+      button.setIsToggleable(true)
+    }
     // Pinch only (near or far), no poke. UIKit enables every targeting mode at init; with the
     // panel lying low and tilted up, a fingertip passing over a neighbouring button would
     // otherwise poke it (measured: one pinch fired the button next to it as well).
@@ -328,7 +403,7 @@ export class LastCutControlsUI extends BaseScriptComponent {
       button.initialize()
     }
 
-    // Companion label: icon above the text, sized for a 5 cm wide face.
+    // Companion label: icon above the text, sized for the compact tray.
     let content = host.getComponent(ElementContent.getTypeName()) as ElementContent | null
     if (!content || isNull(content)) {
       content = addContentToElement(host, {
@@ -357,17 +432,25 @@ export class LastCutControlsUI extends BaseScriptComponent {
     }
 
     const item = this.getOrAdd<FlexItem>(host, FlexItem.getTypeName())
-    item.overrideWidth = BUTTON_W
+    item.overrideWidth = width
     item.overrideHeight = BUTTON_H
     item.flexGrow = 0
     item.flexShrink = 0
     rowFlex.addItems([item])
 
-    // Element-level event: hover highlight and press states come from the theme.
-    button.onTriggerUp.add(() => {
-      print("LastCutControlsUI: " + name + " pressed")
-      onPress()
-    })
+    // Element-level event: hover highlight and press states come from the theme. A toggle
+    // reports on its value change, after its on/off state has flipped.
+    if (toggle) {
+      button.onValueChange.add((v: number) => {
+        print("LastCutControlsUI: " + name + (v === 1 ? " on" : " off"))
+        onPress()
+      })
+    } else {
+      button.onTriggerUp.add(() => {
+        print("LastCutControlsUI: " + name + " pressed")
+        onPress()
+      })
+    }
     return button
   }
 

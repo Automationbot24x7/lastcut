@@ -16,6 +16,7 @@ import {
   isEnabledInHierarchy,
   pressButton,
   printClassOfCell,
+  viewSpanDeg,
 } from "./LastCutLeafHelpers"
 
 /** Criterion 3: the test print matches what is carved; a missed ridge is a stray mark that also pulses on the block. */
@@ -36,7 +37,30 @@ export class C3TestPrintShowsMissedRidge extends Scenario {
     expect(isEnabledInHierarchy("PrintStrayMarks")).toBe(true)
     expect(isEnabledInHierarchy("BlockStrayMarks")).toBe(true)
 
-    // The print matches the block, cell by cell, through the left-right mirror:
+    // The proof stands just behind the block, leaning back, facing the user, the right way
+    // up: its top row comes from the block's near edge, which the turn over the far edge
+    // carries to the top. Block, proof and tray all fit one glasses view.
+    const cam = WorldCameraFinderProvider.getInstance().getWorldPosition()
+    const blockPos = findSceneObjectByName("BlockRig").getTransform().getWorldPosition()
+    const printPos = main.getPrintRestWorld()
+    const n = main.getPrintRestNormalWorld()
+    const up = main.getPrintRestUpWorld()
+    const toEye = cam.sub(printPos).normalize()
+    const tiltDeg = Math.asin(Math.max(-1, Math.min(1, up.y))) * MathUtils.RadToDeg
+    const ahead = blockPos.sub(cam)
+    const behind = new vec3(ahead.x, 0, ahead.z).normalize().dot(printPos.sub(blockPos))
+    print(`[C3] proof ${behind.toFixed(1)} cm behind the block centre, tilt ${tiltDeg.toFixed(1)} deg, facing the eye ${n.dot(toEye).toFixed(2)}`)
+    expect(behind).toBeGreaterThan(7)
+    expect(tiltDeg > 50 && tiltDeg < 70).toBe(true)
+    expect(n.dot(toEye)).toBeGreaterThan(0.5)
+    expect(main.printPixelOf(10, main.getGridHeight() - 1).py).toBe(0)
+    expect(main.printPixelOf(10, 20).px).toBe(10)
+    const span = viewSpanDeg(main.getBlockCornersWorld().concat(main.getPrintCornersWorld(), main.getTrayCornersWorld()), cam)
+    print(`[C3] block, proof and tray span ${span.wide.toFixed(1)} x ${span.tall.toFixed(1)} degrees`)
+    expect(span.wide < 30).toBe(true)
+    expect(span.tall < 37).toBe(true)
+
+    // The print matches the block, cell by cell, through the top-to-bottom mirror:
     // uncarved prints orange, carved prints paper.
     const w = main.getGridWidth()
     const h = main.getGridHeight()

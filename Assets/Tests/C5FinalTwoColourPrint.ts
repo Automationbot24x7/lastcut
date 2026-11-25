@@ -17,7 +17,7 @@ import {
   pressButton,
 } from "./LastCutLeafHelpers"
 
-/** Criterion 5: finishing colour 2 shows the final two-colour print beside the block, with a chime. */
+/** Criterion 5: finishing colour 2 shows the final two-colour print on its stand behind the block, with a chime. */
 @component
 export class C5FinalTwoColourPrint extends Scenario {
   async run(): Promise<void> {
@@ -62,6 +62,7 @@ export class C5FinalTwoColourPrint extends Scenario {
     expect(counts[0]).toBeGreaterThan(100)
     expect(counts[1]).toBeGreaterThan(300)
     expect(counts[2]).toBeGreaterThan(1000)
-    expect(matchRatio).toBeGreaterThan(0.9)
+    // The edge snap keeps careful carving inside the guide lines: a crisp final print.
+    expect(matchRatio).toBeGreaterThan(0.99)
   }
 }

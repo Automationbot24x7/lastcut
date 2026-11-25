@@ -31,8 +31,6 @@
   ScriptInputsHidden:
     flatMaterial: false
     hintRoot: false
-    hintSize: false
-    labelSize: false
   ScriptTypesHidden:
     {}
   ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
@@ -44,13 +42,9 @@
   DefaultScriptInputs:
     - flatMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
       hintRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
-      labelSize: !<float> 24.000000
-      hintSize: !<float> 26.000000
   ScriptTypes:
     -
       {}
   InputLines:
     - '// @input Asset.Material flatMaterial {"hint":"Opaque unlit material, cloned for each part"}'
     - '// @input SceneObject hintRoot {"hint":"FirstUseHint object (child of BlockRig)"}'
-    - '// @input float labelSize = 32 {"widget":"slider", "min":10, "max":40, "step":0.5}'
-    - '// @input float hintSize = 34 {"widget":"slider", "min":10, "max":40, "step":0.5}'

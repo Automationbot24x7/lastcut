@@ -1,11 +1,14 @@
 // LastCutTextures: plain module (not a component).
 // Owns: the colour palette and the procedural textures:
-//   carve       block space, 400 x 300, the carved recesses (alpha) or the ink flash (opaque)
-//   blockStray  block space, 400 x 300, pulsing outline around missed areas (alpha)
-//   print       paper, 432 x 332 (20 x 15 cm picture plus the 0.8 cm paper margin), opaque
-//   printStray  picture area, 400 x 300, outline around stray ink (alpha)
-//   ghost       paper, 432 x 332, the finished picture as planned
+//   carve       block space, 320 x 240, the carved recesses (alpha) or the ink flash (opaque)
+//   blockStray  block space, 320 x 240, pulsing outline around missed areas (alpha)
+//   print       paper, 352 x 272 (16 x 12 cm picture plus the 0.8 cm paper margin), opaque
+//   printStray  picture area, 320 x 240, outline around stray ink (alpha)
+//   ghost       paper, 352 x 272, the finished picture as planned
+//   glow        64 x 64 soft round light (the gouge's contact glow)
 //   palette     8 x 1 flat colours for the block body, gouge and shavings (nearest filtering)
+// Carved recesses are drawn light (freshly cut lino with its pale hessian backing showing),
+// never dark: the glasses add light, so a dark mark would read as a hole or a shadow.
 // Every texel is 0.5 mm: two per 1 mm carve cell. Edges are drawn from a softened copy of the
 // cell grid (3 x 3 box blur, bilinear sampled, then a narrow smoothstep), so cuts and ink
 // read as smooth curves instead of square cells.
@@ -30,7 +33,7 @@ export function defaultLastCutPalette(): LastCutPalette {
         paper: new vec3(0.105, 0.105, 0.15),
         orange: new vec3(1.0, 0.56, 0.12),
         violet: new vec3(0.63, 0.4, 1.0),
-        cut: new vec3(0.43, 0.49, 0.42),
+        cut: new vec3(0.95, 0.86, 0.68),
         stray: new vec3(1.0, 0.24, 0.58),
     };
 }
@@ -198,6 +201,7 @@ export class LastCutTextures {
     readonly printStrayTexture: Texture;
     readonly ghostTexture: Texture;
     readonly paletteTexture: Texture;
+    readonly glowTexture: Texture;
 
     private readonly palette: LastCutPalette;
 
@@ -264,6 +268,25 @@ export class LastCutTextures {
         }
         pal.provider.setPixels(0, 0, PALETTE_SLOTS, 1, pal.data);
 
+        // Soft round light: white, alpha falling off smoothly to the rim.
+        const G = 64;
+        const glow = makeTexture(G, G);
+        this.glowTexture = glow.tex;
+        for (let y = 0; y < G; y++) {
+            for (let x = 0; x < G; x++) {
+                const dx = (x + 0.5) / G * 2 - 1;
+                const dy = (y + 0.5) / G * 2 - 1;
+                const r = Math.sqrt(dx * dx + dy * dy);
+                const a = r >= 1 ? 0 : Math.pow(1 - r, 1.8);
+                const o = (y * G + x) * 4;
+                glow.data[o] = 255;
+                glow.data[o + 1] = 246;
+                glow.data[o + 2] = 222;
+                glow.data[o + 3] = toByte(a);
+            }
+        }
+        glow.provider.setPixels(0, 0, G, G, glow.data);
+
         this.renderPrint({ orange: null, violet: null });
     }
 
@@ -324,11 +347,12 @@ export class LastCutTextures {
                     data[off + 3] = 0;
                     continue;
                 }
-                // Light from the far left: walls facing it brighten, walls facing away darken.
+                // Light from the far left: walls facing it catch a bright rim, walls facing
+                // away dim a little, never toward black.
                 const dx = soft.sample(gx + 0.75, gy) - soft.sample(gx - 0.75, gy);
                 const dz = soft.sample(gx, gy + 0.75) - soft.sample(gx, gy - 0.75);
                 const lit = -(dx + dz) * k;
-                const shade = (0.92 + 0.1 * noise[row * TEX_W + tx]) * (1 + 0.55 * lit);
+                const shade = (0.9 + 0.08 * noise[row * TEX_W + tx]) * (lit > 0 ? 1 + 0.25 * lit : 1 + 0.12 * lit);
                 data[off] = toByte(cut.x * shade);
                 data[off + 1] = toByte(cut.y * shade);
                 data[off + 2] = toByte(cut.z * shade);

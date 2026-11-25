@@ -68,3 +68,71 @@ Removed `tempAssetGen/` (old sound generator scripts, not used by the Lens) and 
 - The print lies flat on the mat, so from a seated angle it looks foreshortened. A gentle curl of the paper or a slightly higher viewpoint could help.
 - Turning by wrist rotation is not used; turning is by pinching a corner, which also works with a mouse.
 - Feel unproven without glasses: carving comfort, real hand tracking near the block, and how the dark mat reads on the display.
+
+## Round 2: one view, crisp prints, glasses view (25 Nov 2026)
+
+An outside review of round 1 scored it Design 6, Technical 7.5, Innovation 8.5, Presentation 5.5. Its biggest point: the block, the print and the buttons did not fit in the glasses' view together. This round fixes that and the other things it found, and keeps every done criterion passing.
+
+### What changed and why
+
+**Everything fits one view. The print now stands behind the block.**
+In round 1 the print turned over sideways and landed flat on the mat beside the block. Block plus print came to 45 cm across, and the glasses only show about 30 degrees, so you had to turn your head to read the print, and the flat print looked squashed from a seat. Now the proof is hinged along the block's far edge, like paper taped to a registration board: its near corner lifts first, the sheet turns up over the far edge and comes to rest leaning back at 60 degrees just behind the block, facing you, like a proof on a stand. The block is now 16 x 12 cm (a common lino size). From a seat about 55 cm away, looking down about 30 degrees, block, standing print and buttons together take up about 20 x 23 degrees of the 30 x 37 degree view (measured by the c3 test).
+
+Turning a sheet over the far edge flips it top to bottom, so the block now carries the picture upside down and mirrored, and the print reads the right way round: not mirrored, not upside down. That is exactly what a real pull does.
+
+**Crisp final prints.**
+- The drag is smoothed with a lazy-mouse string: the gouge tip follows the pointer only once it is pulled 3 mm, so a shaky drag becomes a smooth cut.
+- The cut snaps to the guide line. While the gouge tip is on the glowing area or within 3 mm of its edge, the cut stops at the line, and a sliver thinner than 3 mm left against the line is closed. A tip that strays further out cuts for real, and an area you skip is never touched. The cursor ring shows which: cool white while the snap holds the cut, warm amber when it would cut for real.
+- Result: the c5 test's final print matches the artwork on 99.6% of pixels (96.4% in round 1). Without the snap, the same careful carving on the new, more detailed art would match 80.7% (checked in a simulation of the carving code). A skipped ridge still shows as a stray mark (c3: 203 cells left standing, one stray spot).
+
+**New artwork, still drawn by script.**
+`tools/draw_art.py` now draws a hand-carved lino look that is still easy to carve with a mouse: chunky wedge sun rays, bold leaves with an uncarved centre line, a few gouge strokes carved into the sky, bark lines on the branch, a forked tail and a wing with two feather lines. Every outline wobbles a little, like a hand-cut edge. The beak now stands 1.7 cm clear of any other dark shape (round 1 had it touching a bump on the branch). It keeps the three regions (paper, orange, violet), and `tools/art_to_masks.py` still turns any three-colour picture into the masks, guides and carve grid, so a generated design can be swapped in later.
+
+**Glasses view.**
+A Glasses toggle on the tray fades the stand-in block to 10% and hides the stand-in mat, gouge and shavings, so only the guide, the carved areas and the stray marks show, as they would over a real block on real glasses. Off by default; carving still works while it is on.
+
+**Smaller, craft-specific controls.**
+- The tray is about 40% smaller (15.8 x 3.5 cm, round 1 was 16.4 x 5.8 cm) and leans on the mat against the block's near edge. It follows the block when you slide or turn it. A tray half the size could not fit "Show finished picture" on one line at a readable size, so we stopped at this size.
+- The colour marker (two swatches, progress ring, "Colour 1 of 2") moved into the tray's status line, so nothing floats behind the block where the print now stands.
+- New icons, drawn as SVG (`tools/make_icons.py`, sources in `tools/icons/`): a print with a peeling corner for Test print, a brayer roller for Print this colour, an eye for Show finished picture, and glasses for Glasses view. The office printer, paint brush and photo icons are gone.
+- Every label fits on one line. The toggle reads "Glasses" because "Glasses view" did not fit its button.
+
+**Shavings.**
+Seven different curl shapes (different turns, curl size, width and corkscrew drift). A curl rolls up out of the blade while you cut, pops off near the tip, falls onto the block or the mat beside it, rests a while and shrinks away. No more identical rings.
+
+**No dark shadows.**
+What looked like a black shadow under the gouge was the carved groove, which round 1 drew dark. An additive display cannot show dark marks, so carved areas are now a light, fresh-cut tone with a bright rim on the lit wall. A faint warm glow sits under the gouge tip where it meets the lino, brighter while it cuts.
+
+**Smaller fixes.**
+- The cutting mat's material had lost its texture link (it showed pink in Lens Studio). Relinked.
+- The first-use hint fades while a print or the finished-picture ghost stands behind the block, then comes back if you have not cut yet.
+- "Show finished picture" now shows the ghost on the stand, where the print appears.
+
+### Demo setting for the video
+
+- **Environment:** Lens Studio's interactive preview offers six simulated scenes: Evening Outdoor (the street we used before), Sunlit Outdoor, Plane, Sunlit Room, Evening Room and Colorful Home. Choose **Evening Room**: a tidy living room in warm evening light, with a low round table right under the cutting mat and a wooden sideboard behind. Sunlit Room is the same room by day, but the preview mimics the glasses' additive display, so the bright room washes out the dark paper, the mat and the button text. Colorful Home is busy and bright, with a chair in the middle of the view. To set it: in the Preview panel, choose Interactive, then the Evening Room scene.
+- **Hiding the LEAF test text:** the green line at the top of the preview ("RUNS ...", "[c3-...] PASSED") is the LEAF test framework's own on-screen log. It only appears while a test scenario runs and fades out about 5.5 seconds after the result. Before recording, press the preview's reset (or wait a few seconds after the last test). Nothing in the Lens shows it otherwise, so a normal recording has no test text.
+- **Viewpoint:** look down at the block from the start position (right-drag), so the block, the tray and the standing print are all in frame.
+
+### Test results (LEAF, preview, final run once each)
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| c1 block and mirrored guide | PASS | block 54.7 cm from the eyes, 28 cm below; block and tray span 20.4 x 10.8 degrees; 2952 target cells, 0 mismatches against the art mirrored top to bottom |
+| c2 drag clears only where dragged | PASS | 610 cells carved, 0 outside the stroke band; hint gone after the first cut |
+| c3 test print shows missed ridge | PASS | proof 10.2 cm behind the block, tilted 60 degrees, facing the eye (0.99); block, proof and tray span 20.4 x 23.3 degrees; 206 stray cells on print and block, 0 print vs block mismatches |
+| c4 fix ridge, clean print, next colour | PASS | 0 left to carve, 0 strays, clean test print; colour 2 guide 0 mismatches |
+| c5 final two-colour print | PASS | final print matches the artwork on 99.6% of pixels, chime played |
+| c6 grab, slide and turn the block | PASS | slid 7.2 cm and turned 26.2 degrees; guide, carved cell, stray pulse and print all moved together; print stayed 11.8 cm from the block centre |
+| c7 glasses view (new) | PASS | block opacity 0.10, mat hidden, a cut still lands, gouge hidden; everything back after the second press |
+
+### Captures
+
+`_notes/shots/r2-1-block-guide.png`, `r2-2-test-print-stray.png`, `r2-3-final-print.png`, `r2-4-carving-feel.png` and `r2-5-glasses-view.png` (new), all in the Evening Room from the seated viewpoint.
+
+### Still open
+
+- The tray text is small (readable in the preview, about 0.25 degrees tall). Comfort on real glasses is unproven.
+- The proof stands on its own without a drawn stand. A thin easel prop could make it read even more like a proof on a stand.
+- In this session Lens Studio's preview stopped responding once, right after the inspection helper was added while the bright Sunlit Room scene was loaded. A restart fixed it, and it did not happen again with the Evening Room.
+- Feel unproven without glasses: carving comfort, hand tracking near the block, and how the light carved areas read over a real grey block.

@@ -34,6 +34,8 @@
     cursor: false
     cursorVisual: false
     fx: false
+    lazyRadiusCm: false
+    snapCm: false
   ScriptTypesHidden:
     {}
   ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
@@ -48,6 +50,8 @@
       cursorVisual: !<reference.RenderMeshVisual> 00000000-0000-0000-0000-000000000000
       fx: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
       brushRadiusCm: 0.800000
+      lazyRadiusCm: 0.300000
+      snapCm: 0.300000
   ScriptTypes:
     -
       {}
@@ -57,3 +61,5 @@
     - '// @input Component.RenderMeshVisual cursorVisual {"hint":"RenderMeshVisual on CarveCursor"}'
     - '// @input AssignableType_1 fx {"hint":"LastCutCarveFX: gouge, shavings, scrape"}'
     - '// @input float brushRadiusCm = 0.6 {"hint":"Gouge radius in cm", "widget":"slider", "min":0.3, "max":2, "step":0.05}'
+    - '// @input float lazyRadiusCm = 0.3 {"hint":"Lazy-mouse string in cm: the gouge follows the pointer once it is pulled this far (0 = off)", "widget":"slider", "min":0, "max":1, "step":0.05}'
+    - '// @input float snapCm = 0.3 {"hint":"Edge snap in cm: the cut stops at the guide line while the tip is within this distance (0 = off)", "widget":"slider", "min":0, "max":0.6, "step":0.05}'

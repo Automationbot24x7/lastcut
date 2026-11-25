@@ -57,6 +57,6 @@
     - '// @input SceneObject blockFrame {"hint":"BlockRig: block frame"}'
     - '// @input SceneObject matFrame {"hint":"LastCutWorkbench: the mat frame (mat top at y = 0)"}'
     - '// @input SceneObject gouge {"hint":"GougeTool object (RenderMeshVisual)"}'
-    - '// @input SceneObject shavingsRoot {"hint":"Parent for shavings, child of the mat"}'
+    - '// @input SceneObject shavingsRoot {"hint":"Shavings parent kept for the scene (shavings now live under the block)"}'
     - // @input AssignableType_1 audio
     - '// @input float gougeScale = 0.8 {"widget":"slider", "min":0.4, "max":1.5, "step":0.05}'

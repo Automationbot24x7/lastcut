@@ -1,7 +1,7 @@
 // LastCutMeshes: plain module (not a component).
 // Owns: every runtime-built mesh: flat layer quads, the bevelled lino block body, the cursor
-// ring, the progress ring and swatch discs, the V-gouge, the lino shaving curl, and the
-// page-turn sheet grid (whose vertices LastCutPrintSheet moves each frame).
+// ring, the progress ring and swatch discs, the V-gouge, the lino shaving curls, and the
+// proof sheet grid (whose vertices LastCutPrintSheet moves each frame).
 // Coloured parts sample the 8 x 1 palette texture from LastCutTextures (u = slot centre).
 // Every triangle is wound counter-clockwise seen from its outward normal (checked in code).
 // @inputs: none.
@@ -245,37 +245,59 @@ export function buildGouge(): RenderMesh {
     return b.build();
 }
 
-/** A curled lino shaving: a narrow strip rolled into a loose spiral (about 0.6 cm). */
-export function buildShaving(): RenderMesh {
+/**
+ * A curled lino shaving: a thin strip that leaves the blade straight, then rolls into a
+ * tightening corkscrew. `variant` picks one of many shapes (turns, curl radius, width, how
+ * far the curl drifts sideways), so no two shavings look alike. About 0.5 to 0.9 cm long.
+ */
+export function buildShaving(variant: number): RenderMesh {
+    let seed = (Math.imul(variant + 1, 0x9e3779b1) >>> 0) || 1;
+    const rnd = (): number => {
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        return ((seed >>> 0) % 10000) / 10000;
+    };
+    const turns = 1.1 + rnd() * 1.4;
+    const r0 = 0.3 + rnd() * 0.14;
+    const r1 = 0.07 + rnd() * 0.07;
+    const w0 = 0.15 + rnd() * 0.08;
+    const w1 = 0.05 + rnd() * 0.05;
+    const drift = 0.06 + rnd() * 0.26; // sideways drift per turn (corkscrew)
+    const lead = rnd() * 0.3; // straight part still lying along the cut
     const b = new Builder();
-    const steps = 22;
-    const half = 0.075;
-    const turn = Math.PI * 1.7;
-    let prev: V3 | null = null;
+    const steps = Math.ceil(18 + turns * 16);
+    let prevA: V3 | null = null;
     let prevB: V3 | null = null;
     for (let k = 0; k <= steps; k++) {
         const t = k / steps;
-        const a = t * turn;
-        const r = 0.34 - 0.2 * t;
-        const p: V3 = [r * Math.cos(a), r * Math.sin(a) + 0.34, -half + 0.05 * t];
-        const q: V3 = [p[0], p[1], p[2] + 2 * half];
-        if (prev !== null && prevB !== null) {
-            const out: V3 = [Math.cos(a), Math.sin(a), 0];
-            b.quad([prev, p, q, prevB], out, flatUV(PaletteSlot.bevel));
-            b.quad([prev, prevB, q, p], [-out[0], -out[1], 0], flatUV(PaletteSlot.shavingUnder));
+        const ang = t * turns * Math.PI * 2;
+        const rad = r0 + (r1 - r0) * Math.pow(t, 0.8);
+        const leadIn = lead * (1 - t);
+        const cx = rad * Math.sin(ang) - leadIn;
+        const cy = r0 - rad * Math.cos(ang);
+        const cz = drift * (ang / (Math.PI * 2));
+        const half = (w0 + (w1 - w0) * t) / 2;
+        const p: V3 = [cx, cy, cz - half];
+        const q: V3 = [cx, cy, cz + half];
+        if (prevA !== null && prevB !== null) {
+            const out: V3 = [Math.sin(ang), -Math.cos(ang), 0];
+            b.quad([prevA, p, q, prevB], out, flatUV(PaletteSlot.bevel));
+            b.quad([prevA, prevB, q, p], [-out[0], -out[1], 0], flatUV(PaletteSlot.shavingUnder));
         }
-        prev = p;
+        prevA = p;
         prevB = q;
     }
     return b.build();
 }
 
 /**
- * The page-turn sheet: a (nx + 1) x (nz + 1) vertex grid that LastCutPrintSheet moves each
- * frame. Vertex (a, c) has index c * (nx + 1) + a; a runs along the distance from the hinge,
- * c from the far edge to the near edge. UV: u = a / nx (left to right once the sheet lands
- * face up), v = 1 at the far edge. Two triangles per cell; which side is the printed face is
- * decided by the materials' cull modes.
+ * The proof sheet: an (nx + 1) x (nz + 1) vertex grid that LastCutPrintSheet moves each
+ * frame. Vertex (a, c) has index c * (nx + 1) + a; a runs left to right across the sheet,
+ * c from the hinge (the bottom of the print) to the free edge (the top of the print).
+ * UV: u = a / nx, v = c / nz, so the print reads upright once the sheet stands behind the
+ * block. Front faces are the printed side (the side that lay on the inked block); the
+ * materials' cull modes pick which side each draws.
  */
 export class SheetGrid {
     readonly nx: number;
@@ -293,9 +315,11 @@ export class SheetGrid {
         const v: number[] = [];
         for (let c = 0; c <= nz; c++) {
             for (let a = 0; a <= nx; a++) {
-                v.push(0, 0, 0, 0, 1, 0, a / nx, 1 - c / nz);
+                v.push(0, 0, 0, 0, -1, 0, a / nx, c / nz);
             }
         }
+        // With the sheet lying face down on the block (x right, c toward the user) these
+        // triangles face down, onto the ink: the printed side is the front face.
         const idx: number[] = [];
         const row = nx + 1;
         for (let c = 0; c < nz; c++) {
@@ -304,7 +328,7 @@ export class SheetGrid {
                 const i1 = i0 + 1;
                 const i2 = i0 + row;
                 const i3 = i2 + 1;
-                idx.push(i0, i2, i1, i1, i2, i3);
+                idx.push(i0, i1, i2, i1, i3, i2);
             }
         }
         this.mb.appendVerticesInterleaved(v);
@@ -322,7 +346,7 @@ export class SheetGrid {
         v[4] = ny;
         v[5] = nz;
         v[6] = a / this.nx;
-        v[7] = 1 - c / this.nz;
+        v[7] = c / this.nz;
         this.mb.setVertexInterleaved(c * (this.nx + 1) + a, v);
     }
 

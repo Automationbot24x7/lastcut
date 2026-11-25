@@ -3,8 +3,11 @@
  *
  * Owns: the exact scene object names (LEAF tests find objects by these names), the
  * generated sfx asset paths, the icon names the controls panel uses, and the layout and
- * timing defaults read in code (block, print and mat sizes, page turn, pulse, carving feel).
- * The scene itself is authored: editing a position here does not move an authored object.
+ * timing defaults read in code (block, print stand and mat sizes, page turn, pulse, carving
+ * feel, edge snap, glasses view).
+ * The block rig and the mat are authored in the scene; the controls tray, the hint and the
+ * print stand are placed from these numbers relative to the block, so the whole work area
+ * keeps fitting one view.
  *
  * Inputs: none (plain module).
  *
@@ -29,6 +32,7 @@ export const LastCutNames = {
     testPrintButton: "TestPrintButton",
     printColourButton: "PrintColourButton",
     showFinishedButton: "ShowFinishedButton",
+    glassesViewButton: "GlassesViewButton",
     firstUseHint: "FirstUseHint",
     stepLabel: "StepLabel",
     progressRing: "ProgressRing",
@@ -44,11 +48,12 @@ export const LastCutSfxPaths = {
     blockPickUp: "Assets/GeneratedSFX/BlockPickUp.wav",
 };
 
-/** Icons used by the controls panel (Assets/Icons/<name>.png). */
+/** Craft icons used by the controls tray (Assets/Icons/<name>.png, drawn by tools/make_icons.py). */
 export const LastCutIconNames = {
-    testPrint: "print",
-    printColour: "format_paint",
-    showFinished: "photo",
+    testPrint: "lc_peel_sheet",
+    printColour: "lc_brayer",
+    showFinished: "lc_finished_eye",
+    glassesView: "lc_glasses",
 };
 
 /**
@@ -56,13 +61,18 @@ export const LastCutIconNames = {
  * the workbench (mat) frame origin is the centre of the mat top.
  */
 export const LastCutLayout = {
-    /** Lino block: the 20 x 15 carving area plus a 0.8 cm bevelled rim all round. */
-    blockHalfW: 10.8,
-    blockHalfD: 8.3,
+    /** Lino block: a 16 x 12 carving area (a common lino size) plus a 0.8 cm bevelled rim. */
+    blockHalfW: 8.8,
+    blockHalfD: 6.8,
     blockThick: 1.0,
     bevelDrop: 0.45,
-    /** Paper is the same size as the block; it lands this far to the right of the block. */
-    printGap: 2.0,
+    /**
+     * Test print: the paper is the block's size. It is hinged along the block's far edge,
+     * turns up over that edge and rests leaning back at this angle from the table, just
+     * behind the block, like a proof on a stand.
+     */
+    printTiltDeg: 60,
+    printHingeY: 0.08,
     /** Cutting mat. */
     matW: 60,
     matD: 45,
@@ -71,20 +81,38 @@ export const LastCutLayout = {
     carveY: 0.02,
     blockStrayY: 0.035,
     cursorY: 0.05,
-    cursorRingWidthCm: 0.12,
+    glowY: 0.045,
+    cursorRingWidthCm: 0.1,
     /** Corner zone of the rim that turns the block instead of sliding it. */
-    turnCornerCm: 3.2,
+    turnCornerCm: 2.8,
     maxTurnDeg: 60,
+    /** Controls tray: leans on the mat with its top edge this far past the block's near edge. */
+    trayGapCm: 0.3,
+    /** Tray bottom edge height above the mat. */
+    trayLiftCm: 0.1,
+    /** Tray tilt back from upright: flat enough to stay below the block's carving area. */
+    trayTiltDeg: 68,
+    /** First-use hint: just above the block's far edge, in front of where the proof stands. */
+    hintHeightCm: 3.0,
+    hintBackCm: 0.8,
 };
 
 /** Behaviour and timing defaults, read in code. Only some have an Inspector knob. */
 export const LastCutDefaults = {
     brushRadiusCm: 0.6,
-    stampSpacingCm: 0.15,
+    stampSpacingCm: 0.12,
+    /**
+     * Edge snap. While the gouge tip is on the guide or within this distance of it, the cut
+     * stops at the guide line and closes any sliver it leaves against the line. A tip that
+     * strays further out cuts for real.
+     */
+    snapCm: 0.3,
+    /** Lazy-mouse string: the gouge follows the pointer only once it is pulled this far. */
+    lazyRadiusCm: 0.3,
     peelSeconds: 1.25,
     foldSeconds: 0.4,
     ghostSeconds: 3.0,
-    ghostAlpha: 0.65,
+    ghostAlpha: 0.7,
     ghostFadeSeconds: 0.6,
     pulseHz: 1.1,
     strayAlphaMin: 0.35,
@@ -92,4 +120,8 @@ export const LastCutDefaults = {
     inkFlashSeconds: 0.8,
     sfxVolume: 0.8,
     inactiveSwatchBrightness: 0.35,
+    /** Glasses view: how much of the stand-in block and mat still shows. */
+    glassesBlockAlpha: 0.1,
+    glassesMatAlpha: 0.0,
+    glassesFadeSeconds: 0.35,
 };

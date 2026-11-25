@@ -15,6 +15,7 @@ import {
   inRidge,
   isEnabledInHierarchy,
   pressButton,
+  viewSpanDeg,
 } from "./LastCutLeafHelpers"
 
 /** Criterion 1: the block sits on the table with the glowing, mirrored outline for colour 1. */
@@ -38,12 +39,19 @@ export class C1BlockAndMirroredGuide extends Scenario {
     expect(dist < 70).toBe(true)
     expect(cam.y - surfacePos.y).toBeGreaterThan(5)
 
+    // Block and controls tray fit one glasses view (30 x 37 degrees) from the seat.
+    const span = viewSpanDeg(main.getBlockCornersWorld().concat(main.getTrayCornersWorld()), cam)
+    print(`[C1] block and tray span ${span.wide.toFixed(1)} x ${span.tall.toFixed(1)} degrees`)
+    expect(span.wide < 30).toBe(true)
+    expect(span.tall < 37).toBe(true)
+
     // Colour 1 guide is on.
     expect(main.getLayer()).toBe(0)
     expect(main.isGuideVisible()).toBe(true)
     expect(main.getCarvedCount()).toBe(0)
 
-    // The guide is the art, mirrored left to right: block cell (i, j) prints at (w - 1 - i, j).
+    // The guide is the art, mirrored top to bottom (the proof turns up over the block's far
+    // edge): block cell (i, j) prints at (i, h - 1 - j).
     const w = main.getGridWidth()
     const h = main.getGridHeight()
     let targets = 0
@@ -53,7 +61,7 @@ export class C1BlockAndMirroredGuide extends Scenario {
       for (let i = 0; i < w; i++) {
         const t = main.isCellTarget(i, j)
         if (t) targets++
-        if (t !== (main.getArtClassAtPrint(w - 1 - i, j) === 0)) mirroredMismatch++
+        if (t !== (main.getArtClassAtPrint(i, h - 1 - j) === 0)) mirroredMismatch++
         if (t !== (main.getArtClassAtPrint(i, j) === 0)) unmirroredMismatch++
       }
     }

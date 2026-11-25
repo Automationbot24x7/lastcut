@@ -6,9 +6,13 @@
  * lino top, glowing guide, carved recesses, stray outline), reacts to strokes and carve
  * changes, runs Test print, Print this colour (ink flash, layer advance, final print) and
  * Show finished, keeps the status line, the layer marker and progress ring, dismisses the
- * first-use hint after the first cut, keeps the controls panel in front of the block when
- * the block is slid, redraws the carved texture once per frame (only the changed region),
- * and exposes the read-only API that LEAF tests use.
+ * first-use hint after the first cut, pins the controls tray to the block's near edge (it
+ * follows when the block is slid or turned, leaning on the mat in front of it), docks the
+ * colour marker into the tray, sizes the block's hit areas, runs Glasses view (the stand-in
+ * block and mat fade almost away and the stand-in gouge and shavings hide, so only the
+ * guide, the carved areas and the marks show, as over a real block on real glasses),
+ * redraws the carved texture once per frame (only the changed region), and exposes the
+ * read-only API that LEAF tests use.
  *
  * Inputs: carveController, printSheet, audio, controls, fx, hud (sibling components);
  * blockRig and controlsRoot (scene objects); blockBodyVisual, linoTopVisual, guideVisual,
@@ -35,7 +39,7 @@ import { LastCutBlockGrab } from "./LastCutBlockGrab";
 import { LastCutCarveState, LastCutStampResult } from "./LastCutCarveState";
 import { LastCutTextures, LastCutPalette, defaultLastCutPalette } from "./LastCutTextures";
 import { GRID_W, GRID_H, GRID_CELLS, SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, buildArtClassGrid, cellCentreLocal, blockToPrint } from "./LastCutArtwork";
-import { LastCutLayout } from "./LastCutSceneContracts";
+import { LastCutLayout, LastCutDefaults } from "./LastCutSceneContracts";
 import { buildBlockBody, buildQuadXZ } from "./LastCutMeshes";
 
 /** Status line text. No em dashes. */
@@ -122,9 +126,19 @@ export class LastCutMain extends BaseScriptComponent {
     private guideLayerShown = -1;
     private firstCutDone = false;
 
-    private controlsOffset: vec3 = vec3.zero();
     private guideMat: Material | null = null;
     private blockGrab: LastCutBlockGrab | null = null;
+
+    // Glasses view: 0 = normal, 1 = stand-ins faded away.
+    private glassesOn = false;
+    private glassesMix = 0;
+    private glassesMixShown = -1;
+    private blockMat: Material | null = null;
+    private linoMat: Material | null = null;
+    private matMat: Material | null = null;
+    private blockBlend: BlendMode = BlendMode.Disabled;
+    private linoBlend: BlendMode = BlendMode.Disabled;
+    private matBlend: BlendMode = BlendMode.Disabled;
 
     onAwake(): void {
         this.art = buildArtClassGrid();
@@ -165,14 +179,22 @@ export class LastCutMain extends BaseScriptComponent {
 
         // Block layers, bottom to top. Transparent layers draw in this order.
         this.blockBodyVisual.mesh = buildBlockBody(SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, L.blockHalfW, L.blockHalfD, L.bevelDrop, L.blockThick);
-        this.ownPass(this.blockBodyVisual, (p) => {
+        this.blockMat = this.ownPass(this.blockBodyVisual, (p) => {
             p.baseTex = tex.paletteTexture;
             p.twoSided = false;
         });
         this.linoTopVisual.mesh = buildQuadXZ(SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, 0);
-        this.ownPass(this.linoTopVisual, (p) => {
+        this.linoMat = this.ownPass(this.linoTopVisual, (p) => {
             p.baseTex = this.linoTexture;
         });
+        if (this.blockMat !== null) this.blockBlend = this.blockMat.mainPass.blendMode;
+        if (this.linoMat !== null) this.linoBlend = this.linoMat.mainPass.blendMode;
+        const matVisual = this.findMatVisual();
+        if (matVisual !== null) {
+            this.matMat = this.ownPass(matVisual, () => {});
+            if (this.matMat !== null) this.matBlend = this.matMat.mainPass.blendMode;
+        }
+        this.sizeHitAreas();
         this.guideVisual.mesh = buildQuadXZ(SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, 0);
         this.guideVisual.getSceneObject().getTransform().setLocalPosition(new vec3(0, L.guideY, 0));
         this.guideMat = this.ownPass(this.guideVisual, (p) => {
@@ -210,9 +232,16 @@ export class LastCutMain extends BaseScriptComponent {
         this.controls.onTestPrint.add(() => this.handleTestPrint());
         this.controls.onPrintColour.add(() => this.handlePrintColour());
         this.controls.onShowFinished.add(() => this.handleShowFinished());
+        this.controls.onGlassesView.add((on: boolean) => this.setGlassesView(on));
 
-        const rigPos = this.blockRig.getTransform().getLocalPosition();
-        this.controlsOffset = this.controlsRoot.getTransform().getLocalPosition().sub(rigPos);
+        // The colour marker lives in the tray; the hint floats just above the far edge.
+        const anchor = this.controls.getMarkerAnchor();
+        if (anchor !== null) this.hud.dock(anchor);
+        const hint = this.findChild(this.blockRig, "FirstUseHint");
+        if (hint !== null) {
+            hint.getTransform().setLocalPosition(new vec3(0, L.hintHeightCm, -L.blockHalfD - L.hintBackCm));
+        }
+        this.placeTray(1);
 
         this.carveController.setCarvingEnabled(true);
         this.setPrintEnabled(true);
@@ -251,11 +280,11 @@ export class LastCutMain extends BaseScriptComponent {
             this.guideMat.mainPass.baseColor = new vec4(1, 1, 1, a);
         }
 
-        // The controls panel stays in front of the block (position only, never turned).
-        const ctr = this.controlsRoot.getTransform();
-        const want = this.blockRig.getTransform().getLocalPosition().add(this.controlsOffset);
-        const cur = ctr.getLocalPosition();
-        ctr.setLocalPosition(cur.add(want.sub(cur).uniformScale(Math.min(1, dt * 8))));
+        this.placeTray(Math.min(1, dt * 8));
+        this.updateGlassesView(dt);
+        this.hud.setHintSuppressed(
+            this.printSheet.isGhostShowing() || this.printSheet.isTestPrintShowing() || this.printSheet.isFinalPrintShowing()
+        );
 
         if (this.statusDirty) {
             this.statusDirty = false;
@@ -429,6 +458,112 @@ export class LastCutMain extends BaseScriptComponent {
         this.hud.setProgress(layer >= 2 ? 1 : this.state.getClearedPercent() / 100);
     }
 
+    // The tray leans on the mat in front of the block, its top edge just past the block's
+    // near edge (wherever the block has been slid or turned), tilted back to face a seated
+    // viewer. k: how far to move toward that pose this frame (1 = snap).
+    private placeTray(k: number): void {
+        const L = LastCutLayout;
+        const rig = this.blockRig.getTransform().getLocalPosition();
+        const yaw = this.getBlockYawDeg() * MathUtils.DegToRad;
+        const nearExtent = L.blockHalfD * Math.abs(Math.cos(yaw)) + L.blockHalfW * Math.abs(Math.sin(yaw));
+        const size = this.controls.getPanelSize();
+        const t = L.trayTiltDeg * MathUtils.DegToRad;
+        const matTop = rig.y - L.blockThick;
+        const want = new vec3(
+            rig.x,
+            matTop + L.trayLiftCm + (size.y / 2) * Math.cos(t),
+            rig.z + nearExtent + L.trayGapCm + (size.y / 2) * Math.sin(t)
+        );
+        const ctr = this.controlsRoot.getTransform();
+        const cur = ctr.getLocalPosition();
+        ctr.setLocalPosition(k >= 1 ? want : cur.add(want.sub(cur).uniformScale(k)));
+        ctr.setLocalRotation(quat.angleAxis(-t, vec3.right()));
+    }
+
+    // Hit areas sized from the layout: the carving area and the bevelled rim around it.
+    private sizeHitAreas(): void {
+        const L = LastCutLayout;
+        const surf = this.carveSurfaceVisual.getSceneObject().getComponent("Physics.ColliderComponent") as ColliderComponent;
+        if (surf) {
+            const box = Shape.createBoxShape();
+            box.size = new vec3(2 * SURFACE_HALF_W_CM, 0.4, 2 * SURFACE_HALF_D_CM);
+            surf.shape = box;
+        }
+        const rim = this.blockRig.getComponent("Physics.ColliderComponent") as ColliderComponent;
+        if (rim) {
+            const box = Shape.createBoxShape();
+            box.size = new vec3(2 * L.blockHalfW, 0.04, 2 * L.blockHalfD);
+            rim.shape = box;
+        }
+    }
+
+    // ---- Glasses view ----
+
+    private setGlassesView(on: boolean): void {
+        if (!this.started) return;
+        this.glassesOn = on;
+        this.fx.setStandInVisible(!on);
+        if (on) {
+            this.makeFadeable(this.blockMat);
+            this.makeFadeable(this.linoMat);
+            this.makeFadeable(this.matMat);
+        }
+    }
+
+    private updateGlassesView(dt: number): void {
+        const want = this.glassesOn ? 1 : 0;
+        const step = dt / Math.max(0.05, LastCutDefaults.glassesFadeSeconds);
+        this.glassesMix = want > this.glassesMix ? Math.min(want, this.glassesMix + step) : Math.max(want, this.glassesMix - step);
+        if (this.glassesMix === this.glassesMixShown) return;
+        this.glassesMixShown = this.glassesMix;
+        const m = this.glassesMix * this.glassesMix * (3 - 2 * this.glassesMix);
+        const blockA = 1 + (LastCutDefaults.glassesBlockAlpha - 1) * m;
+        const matA = 1 + (LastCutDefaults.glassesMatAlpha - 1) * m;
+        this.writeAlpha(this.blockMat, blockA);
+        this.writeAlpha(this.linoMat, blockA);
+        this.writeAlpha(this.matMat, matA);
+        const matObj = this.findChild(this.getSceneObject(), "CuttingMat");
+        if (matObj !== null) matObj.enabled = matA > 0.01;
+        if (this.glassesMix <= 0) {
+            this.restoreOpaque(this.blockMat, this.blockBlend);
+            this.restoreOpaque(this.linoMat, this.linoBlend);
+            this.restoreOpaque(this.matMat, this.matBlend);
+        }
+    }
+
+    private makeFadeable(mat: Material | null): void {
+        if (mat === null) return;
+        mat.mainPass.blendMode = BlendMode.Normal;
+        mat.mainPass.depthWrite = false;
+    }
+
+    private restoreOpaque(mat: Material | null, blend: BlendMode): void {
+        if (mat === null) return;
+        mat.mainPass.blendMode = blend;
+        mat.mainPass.depthWrite = true;
+    }
+
+    private writeAlpha(mat: Material | null, a: number): void {
+        if (mat === null) return;
+        const c = mat.mainPass.baseColor;
+        mat.mainPass.baseColor = new vec4(c.x, c.y, c.z, a);
+    }
+
+    private findMatVisual(): RenderMeshVisual | null {
+        const o = this.findChild(this.getSceneObject(), "CuttingMat");
+        if (o === null) return null;
+        const v = o.getComponent("Component.RenderMeshVisual") as RenderMeshVisual;
+        return v ? v : null;
+    }
+
+    private findChild(parent: SceneObject, name: string): SceneObject | null {
+        for (let i = 0; i < parent.getChildrenCount(); i++) {
+            const c = parent.getChild(i);
+            if (c.name === name) return c;
+        }
+        return null;
+    }
+
     private ownPass(visual: RenderMeshVisual, configure: (p: Pass) => void): Material | null {
         const mat = visual.mainMaterial;
         if (!mat) return null;
@@ -506,9 +641,68 @@ export class LastCutMain extends BaseScriptComponent {
         return this.blockRig.getTransform().getWorldTransform().multiplyPoint(p);
     }
 
-    /** Centre of the landed print, world space. */
+    /** Centre of the standing print, world space. */
     getPrintRestWorld(): vec3 {
         return this.blockLocalToWorld(this.printSheet.getRestCentreLocal());
+    }
+
+    /** Unit normal of the standing print's printed side, world space (faces the user). */
+    getPrintRestNormalWorld(): vec3 {
+        const n = this.printSheet.getRestNormalLocal();
+        return this.blockRig.getTransform().getWorldTransform().multiplyDirection(n).normalize();
+    }
+
+    /** Unit direction up the standing print (toward the top of the picture), world space. */
+    getPrintRestUpWorld(): vec3 {
+        const u = this.printSheet.getRestUpLocal();
+        return this.blockRig.getTransform().getWorldTransform().multiplyDirection(u).normalize();
+    }
+
+    /** The block's eight outline corners (bevelled rim included), world space. */
+    getBlockCornersWorld(): vec3[] {
+        const L = LastCutLayout;
+        const out: vec3[] = [];
+        for (const x of [-L.blockHalfW, L.blockHalfW]) {
+            for (const y of [0, -L.blockThick]) {
+                for (const z of [-L.blockHalfD, L.blockHalfD]) out.push(this.blockLocalToWorld(new vec3(x, y, z)));
+            }
+        }
+        return out;
+    }
+
+    /** The standing print's four paper corners, world space. */
+    getPrintCornersWorld(): vec3[] {
+        const L = LastCutLayout;
+        const c = this.printSheet.getRestCentreLocal();
+        const up = this.printSheet.getRestUpLocal().uniformScale(L.blockHalfD);
+        const out: vec3[] = [];
+        for (const sx of [-1, 1]) {
+            for (const su of [-1, 1]) {
+                out.push(this.blockLocalToWorld(c.add(new vec3(sx * L.blockHalfW, 0, 0)).add(up.uniformScale(su))));
+            }
+        }
+        return out;
+    }
+
+    /** The controls tray's four corners, world space. */
+    getTrayCornersWorld(): vec3[] {
+        const size = this.controls.getPanelSize();
+        const m = this.controlsRoot.getTransform().getWorldTransform();
+        const out: vec3[] = [];
+        for (const sx of [-0.5, 0.5]) {
+            for (const sy of [-0.5, 0.5]) out.push(m.multiplyPoint(new vec3(sx * size.x, sy * size.y, 0)));
+        }
+        return out;
+    }
+
+    /** Whether Glasses view is on. */
+    isGlassesView(): boolean {
+        return this.glassesOn;
+    }
+
+    /** Current opacity of the stand-in lino block (1 normally, low in Glasses view). */
+    getBlockAlpha(): number {
+        return this.blockMat === null ? 1 : this.blockMat.mainPass.baseColor.a;
     }
 
     getBlockYawDeg(): number {

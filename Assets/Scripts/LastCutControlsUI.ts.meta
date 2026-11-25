@@ -52,5 +52,5 @@
   InputLines:
     - '// @input vec4 statusColour = {0.96,0.94,0.9,1} {"hint":"Status line colour. Keep it light: the Specs display is additive, dark text disappears.", "widget":"color"}'
     - '// @input vec4 panelColour = {0.09,0.1,0.13,0.85} {"hint":"Panel backing colour and opacity (dark and translucent reads best).", "widget":"color"}'
-    - '// @input float statusTextSize = 18 {"hint":"Status line text size in font units, tuned for the ~37 cm viewing distance.", "widget":"slider", "min":10, "max":30, "step":0.5}'
-    - '// @input float buttonTextSize = 17 {"hint":"Button label text size in font units, tuned for the ~37 cm viewing distance.", "widget":"slider", "min":10, "max":30, "step":0.5}'
+    - '// @input float statusTextSize {"hint":"Status line text size in font units (0 = layout default).", "widget":"slider", "min":0, "max":30, "step":0.5}'
+    - '// @input float buttonTextSize {"hint":"Button label text size in font units (0 = layout default).", "widget":"slider", "min":0, "max":30, "step":0.5}'

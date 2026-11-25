@@ -1,33 +1,41 @@
 // LastCutCarveFX: component on the CarveFX SceneObject (child of BlockRig).
 // Owns the carving feel: the small V-gouge that sits on the hover point and follows the
-// pinch-drag (tilted along the stroke, trembling a little while it cuts), the lino shavings
-// that curl off the blade and settle on the mat beside the block, and the scrape level.
+// pinch-drag (tilted along the stroke, trembling a little while it cuts), a faint warm
+// contact glow on the lino under its tip (light, never a dark shadow: the glasses can only
+// add light), the lino shavings that curl up out of the blade, pop off near the tip and fall
+// onto the block or the mat, and the scrape level.
+// Shavings come in many shapes (see buildShaving), rest a while near the cut, then shrink away.
 // Inputs: blockFrame (BlockRig), matFrame (LastCutWorkbench, the mat), gouge (GougeTool
-// object with a RenderMeshVisual), shavingsRoot (child of the mat), audio, gougeScale.
+// object with a RenderMeshVisual), shavingsRoot (unused parent kept for the scene; shavings
+// live in the block frame so they move with the block), audio, gougeScale.
 // Must not: carve, read the carve grid, or change game state. LastCutCarveController calls
-// hover / strokeStart / strokeMove / strokeEnd; LastCutMain calls setup once.
+// hover / strokeStart / strokeMove / strokeEnd; LastCutMain calls setup and setStandInVisible.
 
 import { LastCutAudio } from "./LastCutAudio"
 import { LastCutTextures } from "./LastCutTextures"
 import { LastCutLayout } from "./LastCutSceneContracts"
-import { buildGouge, buildShaving } from "./LastCutMeshes"
+import { buildGouge, buildShaving, buildQuadXZ } from "./LastCutMeshes"
 
-const POOL = 42
-const SPAWN_EVERY_CM = 0.5
+const POOL = 36
+const SHAPES = 7
+const SPAWN_EVERY_CM = 0.35
 const TILT_DEG = 32
+const GRAVITY = 160 // cm/s^2, softened so the hop reads at a glance
+const REST_SECONDS = 12.0
+const SHRINK_SECONDS = 0.6
+const GLOW_RADIUS_CM = 0.85
 
 type Shaving = {
   obj: SceneObject
+  state: "idle" | "growing" | "flying" | "resting" | "leaving"
   t: number
-  dur: number
-  from: vec3
-  to: vec3
-  height: number
+  pos: vec3
+  vel: vec3
   spinAxis: vec3
-  spinTurns: number
-  restRot: quat
+  spinRate: number
+  rot: quat
   scale: number
-  state: "idle" | "flying" | "resting" | "leaving"
+  floorY: number
   born: number
 }
 
@@ -36,17 +44,21 @@ export class LastCutCarveFX extends BaseScriptComponent {
   @input @hint("BlockRig: block frame") blockFrame!: SceneObject
   @input @hint("LastCutWorkbench: the mat frame (mat top at y = 0)") matFrame!: SceneObject
   @input @hint("GougeTool object (RenderMeshVisual)") gouge!: SceneObject
-  @input @hint("Parent for shavings, child of the mat") shavingsRoot!: SceneObject
+  @input @hint("Shavings parent kept for the scene (shavings now live under the block)") shavingsRoot!: SceneObject
   @input audio!: LastCutAudio
   @input @widget(new SliderWidget(0.4, 1.5, 0.05)) gougeScale: number = 0.8
 
   private ready = false
   private gougeVisual: RenderMeshVisual | null = null
-  private shavingMesh: RenderMesh | null = null
+  private shavingMeshes: RenderMesh[] = []
   private shavingMat: Material | null = null
   private pool: Shaving[] = []
   private clock = 0
+  private glowObj: SceneObject | null = null
+  private glowMat: Material | null = null
+  private glowLevel = 0
 
+  private standIns = true
   private visible = false
   private cutting = false
   private tip: vec3 = vec3.zero()
@@ -56,6 +68,7 @@ export class LastCutCarveFX extends BaseScriptComponent {
   private travel = 0
   private speed = 0
   private recentCut = 0
+  private growing: Shaving | null = null
 
   onAwake(): void {
     if (!this.blockFrame || !this.matFrame || !this.gouge || !this.shavingsRoot) {
@@ -83,24 +96,60 @@ export class LastCutCarveFX extends BaseScriptComponent {
     this.gouge.getTransform().setLocalScale(vec3.one().uniformScale(this.gougeScale))
     this.gouge.enabled = false
 
-    this.shavingMesh = buildShaving()
+    // Contact glow: a soft warm light on the lino under the tip.
+    if (v.mainMaterial) {
+      const g = global.scene.createSceneObject("GougeContactGlow")
+      g.setParent(this.blockFrame)
+      g.layer = this.blockFrame.layer
+      const gv = g.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
+      gv.mesh = buildQuadXZ(GLOW_RADIUS_CM, GLOW_RADIUS_CM, 0)
+      this.glowMat = v.mainMaterial.clone()
+      const gp = this.glowMat.mainPass
+      gp.baseTex = textures.glowTexture
+      gp.twoSided = true
+      gp.blendMode = BlendMode.Normal
+      gp.depthWrite = false
+      gp.baseColor = new vec4(1, 1, 1, 0)
+      gv.mainMaterial = this.glowMat
+      gv.setRenderOrder(13)
+      g.enabled = false
+      this.glowObj = g
+    }
+
+    for (let k = 0; k < SHAPES; k++) this.shavingMeshes.push(buildShaving(k))
     if (v.mainMaterial) {
       this.shavingMat = v.mainMaterial.clone()
       this.shavingMat.mainPass.twoSided = true
     }
     for (let k = 0; k < POOL; k++) {
       const obj = global.scene.createSceneObject("Shaving" + k)
-      obj.setParent(this.shavingsRoot)
+      obj.setParent(this.blockFrame)
+      obj.layer = this.blockFrame.layer
       const rmv = obj.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
-      rmv.mesh = this.shavingMesh
+      rmv.mesh = this.shavingMeshes[k % SHAPES]
       if (this.shavingMat) rmv.mainMaterial = this.shavingMat
       obj.enabled = false
       this.pool.push({
-        obj: obj, t: 0, dur: 1, from: vec3.zero(), to: vec3.zero(), height: 0,
-        spinAxis: vec3.up(), spinTurns: 0, restRot: quat.quatIdentity(), scale: 1, state: "idle", born: 0,
+        obj: obj, state: "idle", t: 0, pos: vec3.zero(), vel: vec3.zero(), spinAxis: vec3.up(), spinRate: 0,
+        rot: quat.quatIdentity(), scale: 1, floorY: 0, born: 0,
       })
     }
     this.ready = true
+  }
+
+  /**
+   * Stand-in props on or off. Glasses view turns them off: on real glasses the real gouge
+   * and real shavings are in your hand and on the block, so only the guide layers show.
+   */
+  setStandInVisible(on: boolean): void {
+    this.standIns = on
+    if (!on) {
+      for (let k = 0; k < this.pool.length; k++) {
+        this.pool[k].obj.enabled = false
+        this.pool[k].state = "idle"
+      }
+      this.growing = null
+    }
   }
 
   /** Hover point in block-frame cm, or null when the pointer is off the carving area. */
@@ -147,9 +196,10 @@ export class LastCutCarveFX extends BaseScriptComponent {
     this.lastPos = local
     if (carvedCells > 0) {
       this.recentCut = Math.min(1, this.recentCut + carvedCells / 40)
+      if (this.growing === null && this.standIns) this.startShaving(local)
       while (this.travel >= SPAWN_EVERY_CM) {
         this.travel -= SPAWN_EVERY_CM
-        this.spawnShaving(local)
+        this.releaseShaving(local)
       }
     } else {
       this.travel = 0
@@ -159,6 +209,7 @@ export class LastCutCarveFX extends BaseScriptComponent {
   strokeEnd(): void {
     this.cutting = false
     this.lastPos = null
+    if (this.growing !== null) this.releaseShaving(this.tip)
     if (this.audio) this.audio.stopScrape()
   }
 
@@ -177,12 +228,13 @@ export class LastCutCarveFX extends BaseScriptComponent {
     const dt = getDeltaTime()
     this.clock += dt
     this.updateGouge(dt)
+    this.updateGlow(dt)
     this.updateShavings(dt)
   }
 
   private updateGouge(dt: number): void {
     if (!this.gouge) return
-    this.gouge.enabled = this.visible
+    this.gouge.enabled = this.visible && this.standIns
     if (!this.visible) return
     const prev = this.tip
     this.tip = prev.add(this.tipTarget.sub(prev).uniformScale(Math.min(1, dt * 28)))
@@ -211,85 +263,126 @@ export class LastCutCarveFX extends BaseScriptComponent {
     tr.setLocalRotation(rot)
   }
 
+  // Faint warm light where the blade meets the lino: brighter while it cuts.
+  private updateGlow(dt: number): void {
+    if (!this.glowObj || !this.glowMat) return
+    const want = !this.visible ? 0 : this.cutting ? 0.3 + 0.25 * Math.min(1, this.recentCut * 2) : 0.16
+    this.glowLevel += (want - this.glowLevel) * Math.min(1, dt * 12)
+    const on = this.glowLevel > 0.01
+    if (this.glowObj.enabled !== on) this.glowObj.enabled = on
+    if (!on) return
+    const flicker = this.cutting ? 1 + 0.08 * Math.sin(this.clock * 43) : 1
+    this.glowMat.mainPass.baseColor = new vec4(1, 1, 1, this.glowLevel * flicker)
+    this.glowObj.getTransform().setLocalPosition(new vec3(this.tip.x, LastCutLayout.glowY, this.tip.z))
+    const s = this.cutting ? 1 + 0.15 * this.recentCut : 0.85
+    this.glowObj.getTransform().setLocalScale(new vec3(s, 1, s))
+  }
+
   // ---- Shavings ----
 
-  private spawnShaving(local: vec3): void {
-    let s: Shaving | null = null
+  private takeShaving(): Shaving | null {
     for (let k = 0; k < this.pool.length; k++) {
-      if (this.pool[k].state === "idle") {
-        s = this.pool[k]
-        break
-      }
+      if (this.pool[k].state === "idle") return this.pool[k]
     }
-    if (s === null) {
-      // Recycle the oldest resting shaving.
-      let oldest: Shaving | null = null
-      for (let k = 0; k < this.pool.length; k++) {
-        const c = this.pool[k]
-        if (c.state === "resting" && (oldest === null || c.born < oldest.born)) oldest = c
-      }
-      if (oldest === null) return
-      s = oldest
+    // Recycle the oldest resting one.
+    let oldest: Shaving | null = null
+    for (let k = 0; k < this.pool.length; k++) {
+      const c = this.pool[k]
+      if ((c.state === "resting" || c.state === "leaving") && (oldest === null || c.born < oldest.born)) oldest = c
     }
+    return oldest
+  }
 
-    // Fly off the nearest way out of the block, along the stroke.
-    const hw = LastCutLayout.blockHalfW + 0.4
-    const hd = LastCutLayout.blockHalfD + 0.4
-    const out = new vec3(local.x, 0, local.z)
-    const outward = out.length > 1.5 ? out.normalize() : this.back.uniformScale(-1)
-    const jitter = (Math.random() - 0.5) * 1.1
-    let dir = outward.uniformScale(0.55).add(this.back.uniformScale(-0.45))
-    dir = new vec3(dir.x * Math.cos(jitter) - dir.z * Math.sin(jitter), 0, dir.x * Math.sin(jitter) + dir.z * Math.cos(jitter))
-    if (dir.length < 1e-3) dir = new vec3(1, 0, 0)
-    dir = dir.normalize()
-    const sx = dir.x > 1e-4 ? (hw - local.x) / dir.x : dir.x < -1e-4 ? (-hw - local.x) / dir.x : 1e9
-    const sz = dir.z > 1e-4 ? (hd - local.z) / dir.z : dir.z < -1e-4 ? (-hd - local.z) / dir.z : 1e9
-    const exit = Math.max(0, Math.min(sx, sz))
-    const extra = 0.6 + Math.random() * 3.2
-    const landLocal = new vec3(local.x + dir.x * (exit + extra), -LastCutLayout.blockThick, local.z + dir.z * (exit + extra))
-
-    const blockW = this.blockFrame.getTransform().getWorldTransform()
-    const matInv = this.matFrame.getTransform().getInvertedWorldTransform()
-    const from = matInv.multiplyPoint(blockW.multiplyPoint(new vec3(local.x, 0.15, local.z)))
-    let to = matInv.multiplyPoint(blockW.multiplyPoint(landLocal))
-    const mhw = LastCutLayout.matW / 2 - 0.8
-    const mhd = LastCutLayout.matD / 2 - 0.8
-    to = new vec3(Math.max(-mhw, Math.min(mhw, to.x)), 0.02, Math.max(-mhd, Math.min(mhd, to.z)))
-
-    const dist = to.sub(from).length
-    s.from = from
-    s.to = to
+  // A new curl starts rolling up out of the blade, just behind the tip.
+  private startShaving(local: vec3): void {
+    const s = this.takeShaving()
+    if (s === null) return
+    s.state = "growing"
     s.t = 0
-    s.dur = Math.min(0.95, 0.38 + dist * 0.04)
-    s.height = 1.6 + dist * 0.22 + Math.random() * 1.2
-    s.spinAxis = new vec3(Math.random() - 0.5, Math.random() * 0.4, Math.random() - 0.5).normalize()
-    s.spinTurns = 1.2 + Math.random() * 1.8
-    s.restRot = quat.angleAxis(Math.random() * Math.PI * 2, vec3.up())
-    s.scale = 0.75 + Math.random() * 0.55
-    s.state = "flying"
+    s.scale = 0.8 + Math.random() * 0.6
     s.born = this.clock
-    s.obj.enabled = true
+    s.rot = quat.angleAxis(Math.atan2(this.back.x, this.back.z) + Math.PI / 2, vec3.up())
+    s.pos = this.bladePoint(local)
+    s.obj.enabled = this.standIns
     const tr = s.obj.getTransform()
-    tr.setLocalPosition(from)
-    tr.setLocalScale(vec3.one().uniformScale(s.scale * 0.4))
+    tr.setLocalPosition(s.pos)
+    tr.setLocalRotation(s.rot)
+    tr.setLocalScale(vec3.one().uniformScale(s.scale * 0.15))
+    this.growing = s
+  }
+
+  // The curl breaks off and pops away from the tip: up, a little sideways, then falls.
+  private releaseShaving(local: vec3): void {
+    const s = this.growing
+    this.growing = null
+    if (s === null) {
+      if (this.standIns) {
+        this.startShaving(local)
+        if (this.growing !== null) this.releaseShaving(local)
+      }
+      return
+    }
+    const side = new vec3(this.back.z, 0, -this.back.x).uniformScale((Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 5))
+    const behind = this.back.uniformScale(2 + Math.random() * 4)
+    s.vel = side.add(behind).add(new vec3(0, 11 + Math.random() * 9, 0))
+    s.spinAxis = new vec3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5).normalize()
+    s.spinRate = (5 + Math.random() * 9) * (Math.random() < 0.5 ? -1 : 1)
+    s.state = "flying"
+    s.t = 0
+    s.pos = this.bladePoint(local)
+  }
+
+  private bladePoint(local: vec3): vec3 {
+    return new vec3(local.x + this.back.x * 0.35, 0.18, local.z + this.back.z * 0.35)
+  }
+
+  // Lands on the block top inside the block outline, else on the mat beside it.
+  private floorAt(x: number, z: number): number {
+    const onBlock = Math.abs(x) <= LastCutLayout.blockHalfW && Math.abs(z) <= LastCutLayout.blockHalfD
+    return onBlock ? 0.03 : -LastCutLayout.blockThick + 0.03
   }
 
   private updateShavings(dt: number): void {
     for (let k = 0; k < this.pool.length; k++) {
       const s = this.pool[k]
-      if (s.state !== "flying") continue
-      s.t += dt
-      const u = Math.min(1, s.t / s.dur)
-      const p = s.from.add(s.to.sub(s.from).uniformScale(u)).add(new vec3(0, s.height * 4 * u * (1 - u), 0))
-      const spin = quat.angleAxis((1 - u) * s.spinTurns * Math.PI * 2, s.spinAxis)
+      if (s.state === "idle") continue
       const tr = s.obj.getTransform()
-      tr.setLocalPosition(p)
-      tr.setLocalRotation(spin.multiply(s.restRot))
-      const grow = Math.min(1, 0.4 + u * 2)
-      tr.setLocalScale(vec3.one().uniformScale(s.scale * grow))
-      if (u >= 1) {
-        s.state = "resting"
-        tr.setLocalRotation(s.restRot)
+      s.t += dt
+      if (s.state === "growing") {
+        // Curls up out of the blade while the cut goes on.
+        const g = Math.min(1, s.t / 0.35)
+        s.pos = this.bladePoint(this.tip)
+        tr.setLocalPosition(s.pos)
+        tr.setLocalScale(vec3.one().uniformScale(s.scale * (0.15 + 0.85 * g)))
+        if (s.t > 0.9) this.releaseShaving(this.tip)
+      } else if (s.state === "flying") {
+        s.vel = s.vel.add(new vec3(0, -GRAVITY * dt, 0))
+        s.pos = s.pos.add(s.vel.uniformScale(dt))
+        s.rot = quat.angleAxis(s.spinRate * dt, s.spinAxis).multiply(s.rot)
+        const floor = this.floorAt(s.pos.x, s.pos.z)
+        if (s.pos.y <= floor && s.vel.y < 0) {
+          s.pos = new vec3(s.pos.x, floor, s.pos.z)
+          // Settle upright on its curl, keeping the turn about the vertical and a slight lean.
+          const fwd = s.rot.multiplyVec3(vec3.forward())
+          s.rot = quat.angleAxis(Math.atan2(fwd.x, fwd.z), vec3.up()).multiply(quat.angleAxis((Math.random() - 0.5) * 0.7, vec3.forward()))
+          s.state = "resting"
+          s.t = 0
+        }
+        tr.setLocalPosition(s.pos)
+        tr.setLocalRotation(s.rot)
+        tr.setLocalScale(vec3.one().uniformScale(s.scale))
+      } else if (s.state === "resting") {
+        if (s.t > REST_SECONDS) {
+          s.state = "leaving"
+          s.t = 0
+        }
+      } else if (s.state === "leaving") {
+        const u = Math.min(1, s.t / SHRINK_SECONDS)
+        tr.setLocalScale(vec3.one().uniformScale(s.scale * (1 - u)))
+        if (u >= 1) {
+          s.state = "idle"
+          s.obj.enabled = false
+        }
       }
     }
   }

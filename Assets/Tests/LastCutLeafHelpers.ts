@@ -194,8 +194,32 @@ export const PEEL_WAIT_MS = 1400
 
 // The "missed ridge": a 1.2 cm wide band of block columns across the branch that the
 // first carving pass deliberately leaves standing (the branch crosses the whole block).
-export const RIDGE_LO = 118
-export const RIDGE_HI = 129
+export const RIDGE_LO = 60
+export const RIDGE_HI = 71
+
+/**
+ * Angular size of a set of world points seen from `eye`, in degrees, measured across and up
+ * a view aimed at their middle. This is what has to fit the glasses' view.
+ */
+export function viewSpanDeg(points: vec3[], eye: vec3): {wide: number; tall: number} {
+  let mid = vec3.zero()
+  for (const p of points) mid = mid.add(p.sub(eye).normalize())
+  const f = mid.normalize()
+  const r = f.cross(vec3.up()).normalize()
+  const u = r.cross(f).normalize()
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9
+  for (const p of points) {
+    const d = p.sub(eye)
+    const z = d.dot(f)
+    const ax = Math.atan2(d.dot(r), z) * MathUtils.RadToDeg
+    const ay = Math.atan2(d.dot(u), z) * MathUtils.RadToDeg
+    x0 = Math.min(x0, ax)
+    x1 = Math.max(x1, ax)
+    y0 = Math.min(y0, ay)
+    y1 = Math.max(y1, ay)
+  }
+  return {wide: x1 - x0, tall: y1 - y0}
+}
 export const inRidge = (i: number): boolean => i >= RIDGE_LO && i <= RIDGE_HI
 
 /** Shared setup for criteria 3 and 4: carve colour 1 but leave a ridge standing, then test print. */

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="512" height="512">
+  <!-- LastCut craft icon: lc_peel_sheet. White is solid, black cuts a hole (see make_icons.py). -->
+  <mask id="m">
+    <polygon points="3.50,2.50 19.50,2.50 19.50,13.80 12.80,20.50 3.50,20.50" fill="white"/>
+    <circle cx="8.6" cy="7.6" r="2.3" fill="black"/>
+    <polygon points="5.40,17.20 5.68,16.73 5.95,16.27 6.23,15.82 6.50,15.40 6.78,15.01 7.05,14.65 7.33,14.34 7.60,14.08 7.88,13.87 8.15,13.72 8.43,13.63 8.70,13.60 8.97,13.63 9.25,13.72 9.53,13.87 9.80,14.08 10.07,14.34 10.35,14.65 10.62,15.01 10.90,15.40 11.18,15.82 11.45,16.27 11.72,16.73 12.00,17.20" fill="black"/>
+    <polyline points="19.5,13.8 12.8,13.8 12.8,20.5" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="18.40,14.60 13.60,19.40 13.60,14.60" fill="white"/>
+  </mask>
+  <rect width="24" height="24" fill="white" mask="url(#m)"/>
+</svg>

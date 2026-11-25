@@ -3,7 +3,11 @@
 // (0, 1, 2), per-layer target and remaining counts, stroke stamping, the region carved
 // since the last render (dirty rect), the once-per-layer cleared flag, the test-print
 // stray set, the block stray count, the uncarved snapshots taken when each colour is
-// printed, the final print and the last shown print.
+// printed, the final print and the last shown print. Also owns the edge snap: a distance
+// field from every cell to the current layer's guide line. While the gouge tip is on the
+// guide or within snapCm of it, a stamp only removes guide cells and closes any sliver it
+// leaves against the line, so mouse carving stays inside the lines. A tip that strays
+// further out cuts for real, and an area that is never carved is never touched.
 // @inputs: none.
 // Must not touch the scene, textures, audio or time. Never re-derives the mirror: every
 // block/print index conversion goes through getMirrorTable().
@@ -39,7 +43,9 @@ export interface LastCutPrintColourResult {
     finalPrint: Uint8Array | null;
 }
 
-const DEFAULT_STAMP_SPACING_CM = 0.15;
+const DEFAULT_STAMP_SPACING_CM = 0.12;
+/** Cells searched around each guide-line cell when building the edge distance field. */
+const EDGE_SEARCH = 6;
 
 export class LastCutCarveState {
     // Art classes in PRINT space (index py*GRID_W+px).
@@ -56,6 +62,11 @@ export class LastCutCarveState {
     private layer = 0;
     // 1 where the block cell is a target of the current layer.
     private readonly targetMask: Uint8Array;
+    // Distance in cells from each cell to the nearest cell on the other side of the current
+    // layer's guide line (target cells: to the nearest non-target; others: to the nearest
+    // target). Capped at EDGE_SEARCH + 1.
+    private readonly edgeDist: Float32Array;
+    private snapCm = LastCutDefaults.snapCm;
     private targetCount = 0;
     private remaining = 0;
     private readonly clearedFlag: boolean[] = [false, false];
@@ -103,6 +114,7 @@ export class LastCutCarveState {
         }
         this.carved = new Uint8Array(GRID_CELLS);
         this.targetMask = new Uint8Array(GRID_CELLS);
+        this.edgeDist = new Float32Array(GRID_CELLS);
         this.strayAtPrint = new Uint8Array(GRID_CELLS);
         this.scratchMask = new Uint8Array(GRID_CELLS);
         this.scratchVisited = new Uint8Array(GRID_CELLS);
@@ -140,6 +152,29 @@ export class LastCutCarveState {
 
     getRemainingTargetCount(): number {
         return this.remaining;
+    }
+
+    /** Edge snap distance in cm (0 turns the snap off). */
+    setSnapCm(cm: number): void {
+        this.snapCm = cm > 0 ? cm : 0;
+    }
+
+    getSnapCm(): number {
+        return this.snapCm;
+    }
+
+    /**
+     * True when a gouge tip at block-frame (x, z) cm is on the current guide or within the
+     * snap distance of it, so its cut stops at the guide line.
+     */
+    isGuidedAt(x: number, z: number): boolean {
+        if (this.layer >= 2 || this.snapCm <= 0) return false;
+        const i = Math.floor((x + SURFACE_HALF_W_CM) / CELL_CM);
+        const j = Math.floor((z + SURFACE_HALF_D_CM) / CELL_CM);
+        if (i < 0 || j < 0 || i >= GRID_W || j >= GRID_H) return false;
+        const b = j * GRID_W + i;
+        if (this.targetMask[b] === 1) return true;
+        return (this.edgeDist[b] - 0.5) * CELL_CM <= this.snapCm;
     }
 
     getClearedPercent(): number {
@@ -423,6 +458,40 @@ export class LastCutCarveState {
         }
         this.targetCount = count;
         this.remaining = rem;
+        this.recomputeEdgeDistances();
+    }
+
+    // Bounded distance field to the guide line: every cell on one side of the line spreads
+    // its distance to the cells of the other side within EDGE_SEARCH.
+    private recomputeEdgeDistances(): void {
+        const dist = this.edgeDist;
+        const mask = this.targetMask;
+        const cap = EDGE_SEARCH + 1;
+        dist.fill(cap);
+        if (this.layer >= 2) return;
+        const R = EDGE_SEARCH;
+        for (let j = 0; j < GRID_H; j++) {
+            for (let i = 0; i < GRID_W; i++) {
+                const b = j * GRID_W + i;
+                const m = mask[b];
+                const boundary =
+                    (i > 0 && mask[b - 1] !== m) || (i < GRID_W - 1 && mask[b + 1] !== m) ||
+                    (j > 0 && mask[b - GRID_W] !== m) || (j < GRID_H - 1 && mask[b + GRID_W] !== m);
+                if (!boundary) continue;
+                for (let dj = -R; dj <= R; dj++) {
+                    const y = j + dj;
+                    if (y < 0 || y >= GRID_H) continue;
+                    for (let di = -R; di <= R; di++) {
+                        const x = i + di;
+                        if (x < 0 || x >= GRID_W) continue;
+                        const q = y * GRID_W + x;
+                        if (mask[q] === m) continue;
+                        const d = Math.sqrt(di * di + dj * dj);
+                        if (d < dist[q]) dist[q] = d;
+                    }
+                }
+            }
+        }
     }
 
     private checkCleared(result: LastCutStampResult): void {
@@ -438,36 +507,54 @@ export class LastCutCarveState {
         this.blockStrayCount = 0;
     }
 
-    // Stamps one disc at workbench local (x, z) cm. No allocation inside the cell loop.
+    // Stamps one gouge disc at block-frame (x, z) cm. No allocation inside the cell loop.
+    // Guided (tip on the guide or within the snap distance of it): only guide cells inside
+    // the disc are removed, plus guide cells just past the disc when the sliver between the
+    // disc and the guide line is thinner than the snap distance. Not guided: the whole disc.
     private stampDisc(x: number, z: number, radiusCm: number, result: LastCutStampResult): void {
         const r = radiusCm > 0 ? radiusCm : 0;
+        const guided = this.isGuidedAt(x, z);
+        const snapCells = this.snapCm / CELL_CM;
+        const reach = guided ? r + this.snapCm : r;
+        const reach2 = reach * reach;
         const r2 = r * r;
         const halfCell = CELL_CM / 2;
-        const iMin = Math.max(0, Math.ceil((x - r + SURFACE_HALF_W_CM - halfCell) / CELL_CM));
-        const iMax = Math.min(GRID_W - 1, Math.floor((x + r + SURFACE_HALF_W_CM - halfCell) / CELL_CM));
-        const jMin = Math.max(0, Math.ceil((z - r + SURFACE_HALF_D_CM - halfCell) / CELL_CM));
-        const jMax = Math.min(GRID_H - 1, Math.floor((z + r + SURFACE_HALF_D_CM - halfCell) / CELL_CM));
+        const iMin = Math.max(0, Math.ceil((x - reach + SURFACE_HALF_W_CM - halfCell) / CELL_CM));
+        const iMax = Math.min(GRID_W - 1, Math.floor((x + reach + SURFACE_HALF_W_CM - halfCell) / CELL_CM));
+        const jMin = Math.max(0, Math.ceil((z - reach + SURFACE_HALF_D_CM - halfCell) / CELL_CM));
+        const jMax = Math.min(GRID_H - 1, Math.floor((z + reach + SURFACE_HALF_D_CM - halfCell) / CELL_CM));
         if (!(iMin <= iMax) || !(jMin <= jMax)) {
             return;
         }
         const carved = this.carved;
         const targetMask = this.targetMask;
+        const edge = this.edgeDist;
         const stray = this.strayAtPrint;
         for (let j = jMin; j <= jMax; j++) {
             const dz = cellCentreZCm(j) - z;
             const dz2 = dz * dz;
-            if (dz2 > r2) {
+            if (dz2 > reach2) {
                 continue;
             }
             const row = j * GRID_W;
             for (let i = iMin; i <= iMax; i++) {
                 const dx = cellCentreXCm(i) - x;
-                if (dx * dx + dz2 > r2) {
+                const d2 = dx * dx + dz2;
+                if (d2 > reach2) {
                     continue;
                 }
                 const b = row + i;
                 if (carved[b] === 1) {
                     continue;
+                }
+                const isTarget = targetMask[b] === 1;
+                if (d2 <= r2) {
+                    if (guided && !isTarget) continue;
+                } else {
+                    // Just past the disc: close a thin sliver against the guide line.
+                    if (!isTarget) continue;
+                    const over = (Math.sqrt(d2) - r) / CELL_CM;
+                    if (over + (edge[b] - 0.5) > snapCells) continue;
                 }
                 carved[b] = 1;
                 this.carvedCount++;
@@ -476,7 +563,7 @@ export class LastCutCarveState {
                 if (i > this.dirtyI1) this.dirtyI1 = i;
                 if (j < this.dirtyJ0) this.dirtyJ0 = j;
                 if (j > this.dirtyJ1) this.dirtyJ1 = j;
-                if (targetMask[b] === 1) {
+                if (isTarget) {
                     this.remaining--;
                 }
                 if (stray[b] === 1) {

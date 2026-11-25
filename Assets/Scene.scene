@@ -7,7 +7,7 @@
     - !<own> f5d74682-203a-4970-81ea-9fa7b88c96bb
     - !<own> d3389b08-0319-4556-90cc-001d2c9418c1
     - !<own> 6eb636c4-2099-4e9a-a36e-4c9417ada618
-    - !<own> d88a36f0-b3b2-4cca-a3a4-24b06d67759a
+    - !<own> fd0b630a-584d-4d2f-87d9-9bf8d8fbbe2e
   layers: !<Layers/267ee9a7-aff2-4f9d-9a49-f71214747d03>
     userLayers:
       - id: 1
@@ -721,8 +721,8 @@
   Name: Physics Collider
   Enabled: true
   Shape: !<Box>
-    FitVisual: false
-    Size: {x: 20.000000, y: 0.400000, z: 15.000000}
+    FitVisual: true
+    Size: {x: 16.000000, y: 0.400000, z: 12.000000}
   Matter: !<reference> 00000000-0000-0000-0000-000000000000
   Filter: !<reference> 00000000-0000-0000-0000-000000000000
   OverlapFilter: !<reference> 00000000-0000-0000-0000-000000000000
@@ -1312,7 +1312,7 @@
   Enabled: true
   Layers: 1
   LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: 4.600000, z: -10.400000}
+    Position: {x: 0.000000, y: 3.000000, z: -7.600000}
     Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
     Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
     HasSegmentScaleCompensation: false
@@ -1690,7 +1690,8 @@
   Enabled: true
   ScriptAsset: !<reference> 0aba7d8c-7395-4361-8c14-05facbfab980
   ScriptInputsDefault:
-    {}
+    lazyRadiusCm: true
+    snapCm: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
@@ -1700,6 +1701,8 @@
       cursorVisual: !<reference.RenderMeshVisual> d873a6f1-46e3-46c5-9e9d-4d84233ecd3b
       fx: !<MappingBased.AssignableType_1> 8bfba609-4137-4ca2-8394-2cd3848478f0
       brushRadiusCm: 0.600000
+      lazyRadiusCm: 0.300000
+      snapCm: 0.300000
   ScriptTypes:
     "":
       {}
@@ -1766,8 +1769,6 @@
     "":
       flatMaterial: !<reference.Material> 41658b24-2efb-4d36-b6f8-4bb960e2df0e
       hintRoot: !<reference.SceneObject> 56a99d2f-29dd-474e-a956-84d2a2c57627
-      labelSize: !<float> 32.000000
-      hintSize: !<float> 34.000000
   ScriptTypes:
     "":
       {}
@@ -1913,8 +1914,8 @@
   Name: Physics Collider
   Enabled: true
   Shape: !<Box>
-    FitVisual: false
-    Size: {x: 21.600000, y: 0.040000, z: 16.600000}
+    FitVisual: true
+    Size: {x: 17.600000, y: 0.040000, z: 13.600000}
   Matter: !<reference> 00000000-0000-0000-0000-000000000000
   Filter: !<reference> 00000000-0000-0000-0000-000000000000
   OverlapFilter: !<reference> 00000000-0000-0000-0000-000000000000
@@ -2055,8 +2056,8 @@
   Enabled: true
   Layers: 1
   LocalTransform: !<TransformEntity>
-    Position: {x: -7.000000, y: 1.400000, z: 17.000000}
-    Rotation: {x: -65.000000, y: 0.000000, z: 0.000000}
+    Position: {x: 0.000000, y: 0.760000, z: 8.720000}
+    Rotation: {x: -68.000000, y: 0.000000, z: 0.000000}
     Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
     HasSegmentScaleCompensation: false
   Children:
@@ -2071,6 +2072,7 @@
   ScriptAsset: !<reference> e529cfbf-929a-4597-823e-f0c41ab85ef8
   ScriptInputsDefault:
     ghostSeconds: true
+    printTiltDeg: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
@@ -2086,6 +2088,7 @@
       ghostSeconds: !<float> 3.000000
       ghostAlpha: 0.650000
       pulseHz: 1.100000
+      printTiltDeg: !<float> 60.000000
   ScriptTypes:
     "":
       {}
@@ -2619,7 +2622,7 @@
   Enabled: true
   Layers: 1
   LocalTransform: !<TransformEntity>
-    Position: {x: -7.000000, y: 1.000000, z: 0.000000}
+    Position: {x: 0.000000, y: 1.000000, z: 0.000000}
     Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
     Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
     HasSegmentScaleCompensation: false
@@ -2809,7 +2812,7 @@
   Enabled: true
   Layers: 1
   LocalTransform: !<TransformEntity>
-    Position: {x: 4.000000, y: -17.500000, z: -47.000000}
+    Position: {x: 0.000000, y: -29.000000, z: -47.000000}
     Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
     Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
     HasSegmentScaleCompensation: false
@@ -2912,21 +2915,6 @@
   BlendNormals: false
   BlendShapes:
     {}
-- !<SceneObject/d88a36f0-b3b2-4cca-a3a4-24b06d67759a>
-  PrefabRemaps:
-    []
-  Name: LEAF Plugin Bridge
-  Enabled: true
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    - !<own> e7dc9c41-ed91-4902-a749-871f97a28d5f
 - !<SceneObject/d9071294-12e8-425f-98f1-bf308a02639e>
   PrefabRemaps:
     []
@@ -3142,22 +3130,6 @@
     - !<own> 0f983d21-20bc-4d89-a991-fbb95bacbd64
   Components:
     []
-- !<ScriptComponent/e7dc9c41-ed91-4902-a749-871f97a28d5f>
-  PrefabRemaps:
-    []
-  Name: MessagingBridge
-  Enabled: true
-  ScriptAsset: !<reference> 9aa407db-2872-4afc-a162-cf7faf2a0f29
-  ScriptInputsDefault:
-    {}
-  ScriptTypesDefault:
-    {}
-  ScriptInputs:
-    "":
-      {}
-  ScriptTypes:
-    "":
-      {}
 - !<SceneObject/e8ddb301-3a6b-4ad8-8564-ae65c161ee3a>
   PrefabRemaps:
     []
@@ -3359,6 +3331,22 @@
     - !<own> a7526b33-fca3-4f28-8e32-b0e9aa13c4b4
   Components:
     []
+- !<ScriptComponent/fa150f5c-f11d-42ab-90bc-e235a1530690>
+  PrefabRemaps:
+    []
+  Name: MessagingBridge
+  Enabled: true
+  ScriptAsset: !<reference> 9aa407db-2872-4afc-a162-cf7faf2a0f29
+  ScriptInputsDefault:
+    {}
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      {}
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/fcc185fc-4e88-4e9e-9c71-40bd83b1b0ed>
   PrefabRemaps:
     []
@@ -3374,6 +3362,21 @@
     - !<own> 2dae2a27-8ce6-466a-8bff-622195c1b3a8
   Components:
     []
+- !<SceneObject/fd0b630a-584d-4d2f-87d9-9bf8d8fbbe2e>
+  PrefabRemaps:
+    []
+  Name: LEAF Plugin Bridge
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> fa150f5c-f11d-42ab-90bc-e235a1530690
 - !<SceneObject/fe93d992-1114-4f1f-8bef-0a0bbd75747d>
   PrefabRemaps:
     []

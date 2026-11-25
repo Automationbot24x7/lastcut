@@ -23,8 +23,8 @@ function fmt(v: vec3): string {
 
 /**
  * The guide is welded to the block: grab the block by its rim and slide it, then turn it
- * by a corner. The carve guide, the carved areas, the stray pulse and the test print beside
- * the block all move with it, and carving still lands where the pinch points.
+ * by a corner. The carve guide, the carved areas, the stray pulse and the test print standing
+ * behind the block all move with it, and carving still lands where the pinch points.
  */
 @component
 export class C6GrabSlideTurnBlock extends Scenario {
@@ -55,7 +55,7 @@ export class C6GrabSlideTurnBlock extends Scenario {
     const printOffset0 = print0.sub(rig0)
 
     // 1. Slide: pinch the right-hand rim (an edge, not a corner) and drag it left and nearer.
-    const edgePoint = main.blockLocalToWorld(new vec3(10.45, 0, 0))
+    const edgePoint = main.blockLocalToWorld(new vec3(8.45, 0, 0))
     await carver.dragFrom(rim, edgePoint, new vec3(-0.25, 0, 0.12), 900)
     await sleep(500)
     const rig1 = worldPos("BlockRig")
@@ -79,7 +79,7 @@ export class C6GrabSlideTurnBlock extends Scenario {
 
     // 2. Turn: pinch the near right corner and swing it away from you.
     const yaw0 = main.getBlockYawDeg()
-    const cornerPoint = main.blockLocalToWorld(new vec3(10.45, 0, 7.95))
+    const cornerPoint = main.blockLocalToWorld(new vec3(8.45, 0, 6.45))
     await carver.dragFrom(rim, cornerPoint, new vec3(0.12, 0, -0.16), 900)
     await sleep(500)
     const yaw1 = main.getBlockYawDeg()
@@ -88,15 +88,15 @@ export class C6GrabSlideTurnBlock extends Scenario {
     expect(Math.abs(yaw1 - yaw0)).toBeGreaterThan(5)
     expect(rig2.sub(rig1).length < 0.3).toBe(true)
 
-    // The print stays beside the block: same distance, turned with it.
+    // The print stays behind the block: same distance, turned with it.
     const printOffset2 = main.getPrintRestWorld().sub(rig2)
     print(`[C6] print offset from the block ${printOffset0.length.toFixed(1)} cm before, ${printOffset2.length.toFixed(1)} cm after the turn`)
     expect(Math.abs(printOffset2.length - printOffset0.length) < 0.2).toBe(true)
     expect(Math.abs(printOffset2.y - printOffset0.y) < 0.2).toBe(true)
 
     // 3. Carving still lands exactly where the pinch points on the moved, turned block.
-    const ti = 140
-    const tj = 100
+    const ti = 120
+    const tj = 90
     expect(main.isCellCarved(ti, tj)).toBe(false)
     await carver.tapAt(surface, main.cellToWorld(ti, tj))
     await sleep(200)
