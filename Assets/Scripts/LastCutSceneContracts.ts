@@ -73,9 +73,9 @@ export const LastCutLayout = {
      */
     printTiltDeg: 60,
     printHingeY: 0.08,
-    /** Cutting mat. */
-    matW: 60,
-    matD: 45,
+    /** Cutting mat: an A3 self-healing mat on the table, its border and corners in view. */
+    matW: 45,
+    matD: 32,
     /** Layer heights above the lino top (block frame y). */
     guideY: 0.01,
     carveY: 0.02,
@@ -115,7 +115,7 @@ export const LastCutDefaults = {
     ghostAlpha: 0.7,
     ghostFadeSeconds: 0.6,
     pulseHz: 1.1,
-    strayAlphaMin: 0.35,
+    strayAlphaMin: 0.4,
     strayAlphaMax: 1.0,
     inkFlashSeconds: 0.8,
     sfxVolume: 0.8,
@@ -124,4 +124,6 @@ export const LastCutDefaults = {
     glassesBlockAlpha: 0.1,
     glassesMatAlpha: 0.0,
     glassesFadeSeconds: 0.35,
+    /** Glasses view: the tray backing lightens to this, so it still reads as a plate on the display. */
+    glassesPanelColour: [0.24, 0.28, 0.34, 0.72],
 };

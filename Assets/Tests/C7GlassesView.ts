@@ -14,8 +14,9 @@ import {
 /**
  * Glasses view: the toggle fades the stand-in block and mat almost away and hides the
  * stand-in gouge, so only the guide, the carved areas and the marks show, as they would over
- * a real block on real glasses. Carving still works in Glasses view, and the toggle turns
- * everything back.
+ * a real block on real glasses. Thin white ticks mark the block's 16 x 12 cm corners and the
+ * tray's plate lightens. Carving still works in Glasses view, and the toggle turns everything
+ * back.
  */
 @component
 export class C7GlassesView extends Scenario {
@@ -37,6 +38,10 @@ export class C7GlassesView extends Scenario {
     expect(isEnabledInHierarchy("CuttingMat")).toBe(false)
     expect(main.isGuideVisible()).toBe(true)
     expect(isEnabledInHierarchy("CarveGuide")).toBe(true)
+    const plate = main.getTrayPanelColour()
+    print(`[C7] corner ticks ${main.areBlockCornerTicksVisible()}, tray plate ${plate.x.toFixed(2)} ${plate.y.toFixed(2)} ${plate.z.toFixed(2)} ${plate.w.toFixed(2)}`)
+    expect(main.areBlockCornerTicksVisible()).toBe(true)
+    expect(plate.x > 0.18).toBe(true)
 
     // Carving still works, and the stand-in gouge stays hidden while it cuts.
     const ci = 40
@@ -54,5 +59,7 @@ export class C7GlassesView extends Scenario {
     expect(main.isGlassesView()).toBe(false)
     expect(main.getBlockAlpha() > 0.99).toBe(true)
     expect(isEnabledInHierarchy("CuttingMat")).toBe(true)
+    expect(main.areBlockCornerTicksVisible()).toBe(false)
+    expect(main.getTrayPanelColour().x < 0.12).toBe(true)
   }
 }

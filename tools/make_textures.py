@@ -1,10 +1,11 @@
 """Procedural surface textures for LastCut.
 
   Assets/Textures/LastCutLinoSurface.jpg  1000 x 750: uncut lino, pale grey-green with a fine grain
-  Assets/Textures/LastCutCuttingMat.png   1200 x 900: 60 x 45 cm cutting mat, dark with faint light grid
+  Assets/Textures/LastCutCuttingMat.png   1080 x 768: 45 x 32 cm (A3) self-healing mat, deep green,
+                                          faint grid, border band with ruler ticks, corner marks
 
 The mat is mostly dark on purpose: the glasses show black as see-through, so on device only
-the faint grid lines read and the mat stays subtle.
+the light ticks and marks read and the mat stays subtle.
 
 Usage: python tools/make_textures.py
 """
@@ -35,31 +36,62 @@ def lino(w: int = 1000, h: int = 750) -> Image.Image:
     return Image.fromarray(rgb, "RGB")
 
 
-def cutting_mat(w_cm: int = 60, h_cm: int = 45, px_per_cm: int = 20) -> Image.Image:
+def cutting_mat(w_cm: int = 45, h_cm: int = 32, px_per_cm: int = 24) -> Image.Image:
+    """An A3 self-healing cutting mat: deep green, a very faint 1 cm grid with slightly
+    stronger 5 cm lines, a border band with ruler ticks, and light L-shaped registration marks
+    near the corners. Low contrast on purpose, so it reads as a mat on a table and not as a
+    wireframe grid; on the glasses the dark green adds almost no light."""
     ss = 3
     s = px_per_cm * ss
     W, H = w_cm * s, h_cm * s
-    base = (18, 30, 28)
+    base = (20, 44, 36)
     im = Image.new("RGB", (W, H), base)
     d = ImageDraw.Draw(im)
-    minor = (30, 47, 43)
-    major = (46, 70, 64)
-    edge = (62, 92, 84)
-    for xc in range(1, w_cm):
+    band = int(1.6 * s)  # border band width
+    minor = (25, 52, 43)
+    major = (31, 62, 51)
+    # Faint grid inside the border band only.
+    for xc in range(2, w_cm - 1):
         col, lw = (major, 2 * ss) if xc % 5 == 0 else (minor, ss)
-        d.line([(xc * s, s), (xc * s, H - s)], fill=col, width=lw)
-    for yc in range(1, h_cm):
+        d.line([(xc * s, band), (xc * s, H - band)], fill=col, width=lw)
+    for yc in range(2, h_cm - 1):
         col, lw = (major, 2 * ss) if yc % 5 == 0 else (minor, ss)
-        d.line([(s, yc * s), (W - s, yc * s)], fill=col, width=lw)
-    # Frame 1 cm in from the edge, and the two 45 degree guide lines from the corners.
-    d.rectangle([s, s, W - s, H - s], outline=edge, width=2 * ss)
-    d.line([(s, s), (s + (H - 2 * s), H - s)], fill=minor, width=ss)
-    d.line([(W - s, s), (W - s - (H - 2 * s), H - s)], fill=minor, width=ss)
+        d.line([(band, yc * s), (W - band, yc * s)], fill=col, width=lw)
+    # Border band, a touch lighter, with a thin line on its inner edge.
+    band_col = (25, 53, 44)
+    d.rectangle([0, 0, W, band], fill=band_col)
+    d.rectangle([0, H - band, W, H], fill=band_col)
+    d.rectangle([0, 0, band, H], fill=band_col)
+    d.rectangle([W - band, 0, W, H], fill=band_col)
+    d.rectangle([band, band, W - band, H - band], outline=(58, 96, 80), width=ss)
+    # Ruler ticks on the band, pointing out from the inner line: 1, 5 and 10 cm.
+    tick = (104, 146, 126)
+    for xc in range(2, w_cm - 1):
+        ln = 0.95 if xc % 10 == 0 else 0.65 if xc % 5 == 0 else 0.35
+        for y0, sgn in ((band, -1), (H - band, 1)):
+            d.line([(xc * s, y0), (xc * s, y0 + sgn * int(ln * s))], fill=tick, width=ss)
+    for yc in range(2, h_cm - 1):
+        ln = 0.95 if yc % 10 == 0 else 0.65 if yc % 5 == 0 else 0.35
+        for x0, sgn in ((band, -1), (W - band, 1)):
+            d.line([(x0, yc * s), (x0 + sgn * int(ln * s), yc * s)], fill=tick, width=ss)
+    # Registration marks: light L ticks just inside each corner of the field.
+    reg = (196, 220, 206)
+    inset, arm, lw = int(2.4 * s), int(2.0 * s), int(0.12 * s)
+    for cx, sx in ((inset, 1), (W - inset, -1)):
+        for cy, sy in ((inset, 1), (H - inset, -1)):
+            d.rectangle(sorted_box(cx, cy, cx + sx * arm, cy + sy * lw), fill=reg)
+            d.rectangle(sorted_box(cx, cy, cx + sx * lw, cy + sy * arm), fill=reg)
+    # The mat's cut edge catches a little light.
+    d.rectangle([0, 0, W - 1, H - 1], outline=(52, 86, 72), width=int(0.08 * s))
     im = im.resize((w_cm * px_per_cm, h_cm * px_per_cm), Image.LANCZOS)
     # Subtle surface mottling.
     arr = np.asarray(im, np.float32)
     n = 1.0 + 0.05 * smooth_noise(im.width, im.height, 60) + 0.02 * smooth_noise(im.width, im.height, 8)
     return Image.fromarray(np.clip(arr * n[..., None], 0, 255).astype(np.uint8), "RGB")
+
+
+def sorted_box(x0: int, y0: int, x1: int, y1: int) -> list:
+    return [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
 
 
 def main() -> None:

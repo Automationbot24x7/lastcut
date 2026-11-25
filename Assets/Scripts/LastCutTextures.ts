@@ -1,12 +1,13 @@
 // LastCutTextures: plain module (not a component).
 // Owns: the colour palette and the procedural textures:
 //   carve       block space, 320 x 240, the carved recesses (alpha) or the ink flash (opaque)
-//   blockStray  block space, 320 x 240, pulsing outline around missed areas (alpha)
+//   blockStray  block space, 320 x 240, pulsing white outline with a dark halo around missed areas (alpha)
 //   print       paper, 352 x 272 (16 x 12 cm picture plus the 0.8 cm paper margin), opaque
-//   printStray  picture area, 320 x 240, outline around stray ink (alpha)
+//   printStray  picture area, 320 x 240, the same outline around stray ink (alpha)
 //   ghost       paper, 352 x 272, the finished picture as planned
 //   glow        64 x 64 soft round light (the gouge's contact glow)
-//   palette     8 x 1 flat colours for the block body, gouge and shavings (nearest filtering)
+//   palette     12 x 1 flat colours for the block body, gouge, shavings, proof stand and ticks
+//               (nearest filtering)
 // Carved recesses are drawn light (freshly cut lino with its pale hessian backing showing),
 // never dark: the glasses add light, so a dark mark would read as a hole or a shadow.
 // Every texel is 0.5 mm: two per 1 mm carve cell. Edges are drawn from a softened copy of the
@@ -34,7 +35,7 @@ export function defaultLastCutPalette(): LastCutPalette {
         orange: new vec3(1.0, 0.56, 0.12),
         violet: new vec3(0.63, 0.4, 1.0),
         cut: new vec3(0.95, 0.86, 0.68),
-        stray: new vec3(1.0, 0.24, 0.58),
+        stray: new vec3(1.0, 1.0, 1.0),
     };
 }
 
@@ -56,23 +57,39 @@ export const PaletteSlot = {
     steel: 5,
     brass: 6,
     shavingUnder: 7,
+    white: 8,
+    standLight: 9,
+    standShade: 10,
+    standDark: 11,
 };
-export const PALETTE_SLOTS = 8;
+export const PALETTE_SLOTS = 12;
 
 const PALETTE_RGB: number[][] = [
     [0.80, 0.85, 0.78], // bevel, lit
     [0.62, 0.67, 0.60], // block side
     [0.50, 0.55, 0.49], // block side away from the light
-    [0.86, 0.62, 0.38], // beech handle
-    [0.68, 0.45, 0.26], // handle shade
+    [0.76, 0.53, 0.33], // warm beech handle (smooth shaded, the light does the rest)
+    [0.62, 0.38, 0.21], // handle end grain
     [0.86, 0.88, 0.92], // steel blade
     [0.95, 0.78, 0.40], // brass ferrule
-    [0.62, 0.56, 0.44], // hessian-backed underside of a shaving
+    [0.95, 0.89, 0.76], // fresh-cut inside of a shaving, pale like the carved groove
+    [1.00, 1.00, 1.00], // white: corner ticks
+    [0.93, 0.84, 0.66], // proof stand, lit face (pale ash)
+    [0.78, 0.68, 0.51], // proof stand, side
+    [0.64, 0.55, 0.41], // proof stand, side away from the light
 ];
 
-const RING_LO = 2.2; // outline ring: cells from the stray edge
-const RING_HI = 4.2;
+// Stray outline, in cells (1 mm) from the stray edge: a bright white core ring with a dark
+// navy halo on both sides, so it pops on orange, on violet and on the light lino alike. On the
+// glasses the halo adds no light and only the white ring shows.
+const RING_CORE_LO = 2.3;
+const RING_CORE_HI = 4.1;
+const RING_HALO_LO = 1.3;
+const RING_HALO_HI = 5.3;
+const RING_SOFT = 0.55;
 const RING_SEARCH = 6;
+const HALO_RGB = [0.04, 0.06, 0.16];
+const HALO_ALPHA = 0.8;
 
 function toByte(c: number): number {
     const v = Math.round(c * 255);
@@ -421,6 +438,15 @@ export class LastCutTextures {
                 let r = pal.paper.x * g;
                 let gg = pal.paper.y * g;
                 let b = pal.paper.z * g;
+                // The sheet's cut edge catches the light: a thin, slightly uneven pale line, so
+                // the margin reads as paper and not as a dark frame.
+                const edge = Math.min(tx, PRINT_TEX_W - 1 - tx, row, PRINT_TEX_H - 1 - row);
+                if (edge < 2) {
+                    const k = (1 - edge / 2) * (0.55 + 0.3 * pn[idx]);
+                    r += (0.66 - r) * k;
+                    gg += (0.64 - gg) * k;
+                    b += (0.7 - b) * k;
+                }
                 const px = tx - PRINT_MARGIN_TX;
                 if (px >= 0 && px < TEX_W && py >= 0 && py < TEX_H) {
                     const gx = px * 0.5 - 0.25;
@@ -450,7 +476,7 @@ export class LastCutTextures {
         }
     }
 
-    // Ring of cells RING_LO..RING_HI away from the mask, rendered smooth, plus a faint fill.
+    // White core ring with a navy halo around the mask, rendered smooth, plus a faint fill on the block.
     // printSpace: texture row 0 is the bottom of the picture (py = GRID_H - 1); block space
     // uses the same row order (row 0 = near edge = j = GRID_H - 1), so both map alike.
     private writeStrayRing(mask: Uint8Array, data: Uint8Array, _printSpace: boolean): void {
@@ -483,12 +509,14 @@ export class LastCutTextures {
             }
         }
         const s = this.palette.stray;
-        const sr = toByte(s.x), sg = toByte(s.y), sb = toByte(s.z);
         if (!any) {
             data.fill(0);
             return;
         }
-        // Per texel: bilinear of the per-cell distance, then a smooth band and a light fill.
+        // On the block a faint white fill marks the uncut spot; on the print the stray ink
+        // itself must show, so there is no fill there.
+        const fillAlpha = _printSpace ? 0 : 0.16;
+        // Per texel: bilinear of the per-cell distance, then the halo, the core and the fill.
         for (let row = 0; row < TEX_H; row++) {
             const gy = (TEX_H - 1 - row) * 0.5 - 0.25;
             const y0 = Math.max(0, Math.min(GRID_H - 1, Math.floor(gy)));
@@ -505,18 +533,22 @@ export class LastCutTextures {
                 const d = Math.min(ring[y1 * GRID_W + x1], 50);
                 const dist = a + (b - a) * tt + (c - a) * ty + (a - b - c + d) * tt * ty;
                 const off = (row * TEX_W + tx) * 4;
-                const band = smoothstep(RING_LO - 0.6, RING_LO, dist) * (1 - smoothstep(RING_HI, RING_HI + 0.6, dist));
-                const fill = 1 - smoothstep(0.2, 0.8, dist);
-                const alpha = Math.max(band, fill * 0.28);
+                const core = smoothstep(RING_CORE_LO - RING_SOFT, RING_CORE_LO, dist) * (1 - smoothstep(RING_CORE_HI, RING_CORE_HI + RING_SOFT, dist));
+                const halo = smoothstep(RING_HALO_LO - RING_SOFT, RING_HALO_LO, dist) * (1 - smoothstep(RING_HALO_HI, RING_HALO_HI + RING_SOFT, dist));
+                const fill = (1 - smoothstep(0.2, 0.8, dist)) * fillAlpha;
+                const haloA = halo * HALO_ALPHA;
+                const alpha = Math.max(core, haloA, fill);
                 if (alpha <= 0.002) {
                     data[off] = 0;
                     data[off + 1] = 0;
                     data[off + 2] = 0;
                     data[off + 3] = 0;
                 } else {
-                    data[off] = sr;
-                    data[off + 1] = sg;
-                    data[off + 2] = sb;
+                    // White where the core is, navy in the halo, white in the faint fill.
+                    const w = fill > haloA ? 1 : core;
+                    data[off] = toByte(HALO_RGB[0] + (s.x - HALO_RGB[0]) * w);
+                    data[off + 1] = toByte(HALO_RGB[1] + (s.y - HALO_RGB[1]) * w);
+                    data[off + 2] = toByte(HALO_RGB[2] + (s.z - HALO_RGB[2]) * w);
                     data[off + 3] = toByte(alpha);
                 }
             }

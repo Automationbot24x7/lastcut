@@ -1,7 +1,7 @@
 // LastCutHud: component on BlockHud.
 // Owns the small layer marker: the orange and violet swatches, a progress ring around the
 // active swatch that fills as the current colour is cleared, and the step label
-// ("Colour 1 of 2"). LastCutMain docks the marker into the left end of the controls tray's
+// ("Colour 1 of 2", hidden in the tray since round 3 because the status line says it). LastCutMain docks the marker into the left end of the controls tray's
 // status row (dock), so it sits with the other controls at the block's near edge and never
 // behind the block, where the proof stands. Undocked it faces the viewer.
 // Also owns the first-use hint above the block's far edge ("Pinch and drag on the glowing
@@ -123,6 +123,11 @@ export class LastCutHud extends BaseScriptComponent {
     }
     this.ringVisual.getSceneObject().enabled = true
     this.ringVisual.mesh = buildArcXY(RING_IN, RING_OUT, step / 100)
+  }
+
+  /** Shows or hides the "Colour 1 of 2" label beside the swatches (its text is kept either way). */
+  setLabelVisible(on: boolean): void {
+    if (this.label) this.label.getSceneObject().enabled = on
   }
 
   dismissHint(): void {

@@ -136,3 +136,64 @@ What looked like a black shadow under the gouge was the carved groove, which rou
 - The proof stands on its own without a drawn stand. A thin easel prop could make it read even more like a proof on a stand.
 - In this session Lens Studio's preview stopped responding once, right after the inspection helper was added while the bright Sunlit Room scene was loaded. A restart fixed it, and it did not happen again with the Evening Room.
 - Feel unproven without glasses: carving comfort, hand tracking near the block, and how the light carved areas read over a real grey block.
+
+## Round 3: legibility and grounding (25 Nov 2026)
+
+An outside review of round 2 scored it Design 7, Technical 8.5, Innovation 8.5, Presentation 6, and said it still looked like a developer test scene: a muddy stray mark, tiny tray text, a grey grid everywhere, a proof floating in mid air, a low-poly gouge and shavings like wire springs. This round fixes how it reads at a glance. The artwork is unchanged; a new illustrated design comes next round.
+
+### What changed and why
+
+**A stray mark you cannot miss.**
+The pink outline on orange ink looked like a smudge. The pulsing outline is now a bright white ring with a thin dark navy halo on both sides, on the print and on the block. White with a dark edge stands out on orange, on violet, on the pale lino and on the light carved grooves alike. We chose white over cyan because the carve guide is already cyan: a cyan ring on the block would melt into the guide line around the very spot it marks. On the glasses the dark halo adds no light, so only the white ring shows. The ring is wider than before and pulses from 40% to full. On the print there is no tint inside the ring any more, so the stray ink itself shows clearly.
+
+**A tray you can read at a glance.**
+- Every status line is six words or fewer, at about twice the round 2 size (34, was 18), on one line: "Colour 1 of 2: carve the glow", "All carved. Pinch Test print", "1 stray mark: carve the pulse", "Clean. Print orange", "Orange printed. Now carve violet", "Colour 2 of 2: carve the glow", "Finished: your two-colour print".
+- The small "Colour 1 of 2" label beside the swatches is hidden, because the status line now says it. The two swatches and the progress ring stay.
+- The button to press next gets a pulsing cyan ring (the guide's colour, which already means "act here") and a cyan label: Test print once a colour is all carved, Print this colour after a clean test print. While there is carving to do, no button glows.
+- Disabled buttons fade their icon and label to a quarter, so they clearly look off.
+- Finished is obvious: the status turns gold, the tray gets a gold border, and Test print and Print this colour both go dim. Show finished picture and Glasses stay on.
+- The tray grew only as much as the bigger line needed: 3.75 cm tall (was 3.5). Block, standing proof and tray still take 20.4 x 23.5 degrees of the 30 x 37 degree view (c3).
+
+**Grounding: a craft table, not a test scene.**
+- The grey grid was our own cutting mat texture, not a preview floor or grid overlay: a 60 x 45 cm mat with bright grid lines and diagonals that filled the whole view. It is now an A3 self-healing mat (45 x 32 cm, a common size for printing at a table) in deep green, with a very faint 1 cm grid and slightly stronger 5 cm lines, a border band with ruler ticks, and four light L-shaped registration marks near the corners. No diagonals, no bright lines. Its edges now sit in view, with the room's table around it, so it reads as a mat on a table. Being dark, it adds almost no light on the glasses, where only the light ticks would show.
+- The standing proof now has a stand: a pale ash easel with two legs just outside the sheet's sides, a crossbar behind it, a rail on the mat, and two small L-clips over the sheet's side edges. It comes up with the proof (or the finished-picture ghost) and goes with it, so no empty frame stands behind the block while you carve.
+- The dark frame around the proof turned out to be the paper itself: we checked it pixel by pixel, and the band is the sheet's 0.8 cm margin in the paper's own colour, with nothing behind it. A real print has that margin too (the block's bevelled rim does not print), so it stays, and the sheet now has a thin pale cut edge so it reads as a sheet of paper and not as a frame.
+
+**Glasses view looks anchored.**
+In Glasses view thin white L ticks mark the four corners of the block's 16 x 12 cm carving area, and the proof's four corners while it stands. On real glasses the guide, the grooves and the print then sit inside a marked rectangle on the real block instead of floating. The stand-in stand fades out with the mat. The tray's plate lightens from near black to a slate grey, so it still reads as a plate on the display; the white text stays easy to read on it.
+
+**Gouge and shavings.**
+- The gouge handle is smooth now: the lathe shares one ring of vertices per profile point with proper normals (32 sides, a 20-point mushroom profile), so light rolls over it without facets. The beech is a warmer, softer brown.
+- The shavings are wide, thin strips that lie flat along the cut for a moment and then roll into a low, flattened curl of under one and a half turns. Their inside is the pale fresh-cut lino colour. They hop only a little and land within about a centimetre of the cut, lying low. They read as lino curls, not springs.
+
+**Tests now check the new states.**
+c3 checks the proof stand and that no button glows while a stray mark waits. c4 checks the glow moves to Test print after the fix and to Print this colour after a clean test print, with the status "Clean. Print orange". c5 checks the finished look (gold, both buttons off, the status). c7 checks the corner ticks and the lighter tray in Glasses view, and that both go back.
+
+### Test results (LEAF, preview, final run once each)
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| c1 block and mirrored guide | PASS | block 54.7 cm from the eyes, 28 cm below; block and tray span 20.4 x 10.9 degrees; 2952 target cells, 0 mismatches against the mirrored art |
+| c2 drag clears only where dragged | PASS | 472 cells carved, 0 outside the stroke band; hint gone after the first cut |
+| c3 test print shows missed ridge | PASS | 206 stray cells on print and block, 0 print vs block mismatches; proof 10.2 cm behind the block, tilt 60 degrees; span 20.4 x 23.5 degrees; stand shown, no glow, "1 stray mark: carve the pulse" |
+| c4 fix ridge, clean print, next colour | PASS | glow on Test print after the fix, on Print this colour after the clean print ("Clean. Print orange"); colour 2 guide 0 mismatches |
+| c5 final two-colour print | PASS | final print matches the artwork on 99.6% of pixels, chime played; finished look on, Test print and Print this colour off |
+| c6 grab, slide and turn the block | PASS | slid 3.9 cm and turned 16.8 degrees; guide, carved cell, stray pulse and print all moved together; print stayed 11.8 cm from the block centre |
+| c7 glasses view | PASS | block opacity 0.10, mat hidden, corner ticks shown, tray plate lightened; a cut still lands; all back after the second press |
+
+### Captures
+
+`_notes/shots/r3-1-block-guide.png`, `r3-2-test-print-stray.png`, `r3-3-final-print.png`, `r3-4-carving-feel.png` and `r3-5-glasses-view.png`, from the same seated viewpoint in the Evening Room as round 2.
+
+### Notes for the next session
+
+- Lens Studio's preview interaction helper (a handler object it adds at the scene root the first time the preview is driven by hand) slows the preview a lot. With it in the scene, c2's stroke came out short (111 cells) and failed; with it removed, c2 passed. It is removed from the saved scene. Run LEAF without it, and delete it before saving.
+- The first LEAF run after a recompile is still sometimes cancelled by a Lens reload. Run it again.
+- Lens Studio deleted `.agents/skills/plan-lens` on save again; restore with `git checkout -- .agents`.
+
+### Still open
+
+- The proof stand appears with the proof. A real stand would always be on the table; we chose this so no empty frame stands behind the block while carving.
+- Button labels stay at their round 2 size: "Show finished picture" already fills its button. Shorter labels would let them grow.
+- c6 slid the block 3.9 cm (7.2 in round 2): the test's drag moves a fixed step per frame, so it travels less on a busier preview. The smaller mat still leaves 13 cm of room sideways and 8.7 cm forward and back.
+- Feel unproven without glasses: how the white stray ring, the corner ticks and the lighter tray read on the real display.

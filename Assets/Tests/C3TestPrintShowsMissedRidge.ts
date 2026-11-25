@@ -28,6 +28,10 @@ export class C3TestPrintShowsMissedRidge extends Scenario {
     await carveWithMissedRidgeAndTestPrint()
 
     expect(main.isTestPrintShowing()).toBe(true)
+    // The proof stands on its stand, and while a stray mark waits to be carved no button glows.
+    print(`[C3] proof stand shown ${main.isProofStandVisible()}, next step ${main.getNextAction()}, status "${main.getStatusText()}"`)
+    expect(main.isProofStandVisible()).toBe(true)
+    expect(main.getNextAction()).toBe("none")
     expect(isEnabledInHierarchy("PrintHinge")).toBe(true)
 
     const strays = main.getLastTestPrintStrayCount()

@@ -11,8 +11,10 @@
  * colour marker into the tray, sizes the block's hit areas, runs Glasses view (the stand-in
  * block and mat fade almost away and the stand-in gouge and shavings hide, so only the
  * guide, the carved areas and the marks show, as over a real block on real glasses),
- * redraws the carved texture once per frame (only the changed region), and exposes the
- * read-only API that LEAF tests use.
+ * redraws the carved texture once per frame (only the changed region), tells the tray which
+ * button to press next (Test print once the colour is cleared, Print this colour after a clean
+ * test print) and when the print is finished, drives LastCutGrounding (the proof stand and the
+ * Glasses view corner ticks), and exposes the read-only API that LEAF tests use.
  *
  * Inputs: carveController, printSheet, audio, controls, fx, hud (sibling components);
  * blockRig and controlsRoot (scene objects); blockBodyVisual, linoTopVisual, guideVisual,
@@ -29,7 +31,7 @@
  * Lifecycle: onAwake builds own fields only. Every call into a sibling component happens in
  * the OnStartEvent handler or later.
  */
-import { LastCutControlsUI } from "./LastCutControlsUI";
+import { LastCutControlsUI, LastCutNextAction } from "./LastCutControlsUI";
 import { LastCutCarveController } from "./LastCutCarveController";
 import { LastCutPrintSheet } from "./LastCutPrintSheet";
 import { LastCutAudio } from "./LastCutAudio";
@@ -41,34 +43,22 @@ import { LastCutTextures, LastCutPalette, defaultLastCutPalette } from "./LastCu
 import { GRID_W, GRID_H, GRID_CELLS, SURFACE_HALF_W_CM, SURFACE_HALF_D_CM, buildArtClassGrid, cellCentreLocal, blockToPrint } from "./LastCutArtwork";
 import { LastCutLayout, LastCutDefaults } from "./LastCutSceneContracts";
 import { buildBlockBody, buildQuadXZ } from "./LastCutMeshes";
+import { LastCutGrounding } from "./LastCutGrounding";
 
-/** Status line text. No em dashes. */
+/** Status line text: six words or fewer each, so it reads at a glance. No em dashes. */
 const STATUS = {
-    progress: (layer: number): string =>
-        layer === 0
-            ? "Orange first: carve away the glowing areas. They stay paper."
-            : "Now violet: carve away the glowing areas. They keep the orange.",
-    cleared: (layer: number): string =>
-        layer === 0
-            ? "Orange areas cleared. Pinch Test print to check."
-            : "Violet areas cleared. Pinch Test print to check.",
-    testStrays: (spots: number): string =>
-        spots === 1
-            ? "Test print: 1 stray mark. Carve the pulsing spot."
-            : "Test print: " + spots + " stray marks. Carve the pulsing spots.",
-    testClean: "Test print is clean. Pinch Print this colour.",
+    progress: (layer: number): string => (layer === 0 ? "Colour 1 of 2: carve the glow" : "Colour 2 of 2: carve the glow"),
+    cleared: "All carved. Pinch Test print",
+    testStrays: (spots: number): string => (spots === 1 ? "1 stray mark: carve the pulse" : spots + " stray marks: carve the pulses"),
+    testClean: (layer: number): string => (layer === 0 ? "Clean. Print orange" : "Clean. Print violet"),
     orangePrinted: (spots: number): string =>
-        spots <= 0
-            ? "Orange printed. Now violet: carve the glowing areas."
-            : "Orange printed with " + strayWord(spots) + ". Now violet: carve the glowing areas.",
+        spots <= 0 ? "Orange printed. Now carve violet" : "Orange printed with " + strayWord(spots),
     finished: (spots: number): string =>
-        spots <= 0
-            ? "Finished: your two-colour print."
-            : "Finished: your two-colour print, with " + strayWord(spots) + ".",
+        spots <= 0 ? "Finished: your two-colour print" : spots === 1 ? "Finished, with 1 stray mark" : "Finished, with " + spots + " stray marks",
 };
 
 function strayWord(n: number): string {
-    return n === 1 ? "1 stray mark" : n + " stray marks";
+    return n === 1 ? "1 stray" : n + " strays";
 }
 
 @component
@@ -118,6 +108,9 @@ export class LastCutMain extends BaseScriptComponent {
     private statusDirty = false;
     private printEnabled = true;
     private printEnabledDirty = true;
+    private testCleanSinceCarve = false;
+    private grounding: LastCutGrounding | null = null;
+    private finalStraySpots = 0;
 
     private flashColour: vec3 | null = null;
     private flashRemaining = 0;
@@ -225,7 +218,15 @@ export class LastCutMain extends BaseScriptComponent {
         tex.renderGhost(this.art);
         tex.renderBlockStray(new Uint8Array(GRID_CELLS));
         this.hud.setup(this.orangeInk, this.violetInk);
+        this.hud.setLabelVisible(false); // the status line says "Colour 1 of 2" now
         this.blockGrab = this.blockRig.getComponent(LastCutBlockGrab.getTypeName()) as LastCutBlockGrab;
+        if (this.blockMat !== null && this.guideMat !== null) {
+            this.grounding = new LastCutGrounding(this.blockRig, this.blockMat, this.guideMat, tex.paletteTexture, {
+                centre: this.printSheet.getRestCentreLocal(),
+                up: this.printSheet.getRestUpLocal(),
+                normal: this.printSheet.getRestNormalLocal(),
+            });
+        }
 
         this.carveController.onStrokeStart.add(() => this.handleStrokeStart());
         this.carveController.onCarveChanged.add((r: LastCutStampResult) => this.handleCarveChanged(r));
@@ -294,6 +295,21 @@ export class LastCutMain extends BaseScriptComponent {
             this.printEnabledDirty = false;
             this.controls.setPrintColourEnabled(this.printEnabled);
         }
+        const done = this.state.getLayer() >= 2;
+        this.controls.setTestPrintEnabled(!done);
+        this.controls.setFinished(done);
+        this.controls.setNextAction(this.computeNextAction());
+    }
+
+    // The button to press next: Test print once this colour is all carved, Print this colour
+    // after a clean test print; none while there is carving to do, during the ink flash, or
+    // once both colours are printed.
+    private computeNextAction(): LastCutNextAction {
+        if (this.state === null) return "none";
+        if (this.state.getLayer() >= 2 || this.flashRemaining > 0) return "none";
+        if (this.testCleanSinceCarve) return "print";
+        if (this.state.getRemainingTargetCount() === 0) return "test";
+        return "none";
     }
 
     // -----------------------------------------------------------------------
@@ -309,6 +325,7 @@ export class LastCutMain extends BaseScriptComponent {
     private handleCarveChanged(r: LastCutStampResult): void {
         if (!this.started || this.state === null) return;
         this.carveDirty = true;
+        if (r.carved > 0) this.testCleanSinceCarve = false;
         if (!this.firstCutDone && r.carved > 0) {
             this.firstCutDone = true;
             this.hud.dismissHint();
@@ -341,10 +358,12 @@ export class LastCutMain extends BaseScriptComponent {
             this.printSheet.setPrintStrayActive(true);
             this.printSheet.setBlockStrayActive(true);
             this.setStatus(STATUS.testStrays(Math.max(1, this.state.getLastTestPrintStraySpots())));
+            this.testCleanSinceCarve = false;
         } else {
             this.printSheet.setPrintStrayActive(false);
             this.printSheet.setBlockStrayActive(false);
-            this.setStatus(STATUS.testClean);
+            this.setStatus(STATUS.testClean(this.state.getLayer()));
+            this.testCleanSinceCarve = true;
         }
         this.printSheet.showPrint("test");
         this.audio.playPaperPeel();
@@ -355,6 +374,7 @@ export class LastCutMain extends BaseScriptComponent {
         if (this.flashRemaining > 0 || this.state.getLayer() >= 2) return;
         const inkColour = this.state.getLayer() === 0 ? this.orangeInk : this.violetInk;
         const res = this.state.printCurrentColour();
+        this.testCleanSinceCarve = false;
 
         // The stray set is now part of the print: hide every stray overlay.
         if (this.printSheet.isTestPrintShowing()) this.printSheet.foldAway();
@@ -373,7 +393,7 @@ export class LastCutMain extends BaseScriptComponent {
             this.setStatus(STATUS.orangePrinted(res.straySpots));
             if (this.state.getLayer() === 1 && this.state.getRemainingTargetCount() === 0) {
                 this.playClearedChime();
-                this.setStatus(STATUS.cleared(1));
+                this.setStatus(STATUS.cleared);
             }
         } else if (res.printedLayer === 1) {
             this.carveController.setCarvingEnabled(false);
@@ -399,7 +419,8 @@ export class LastCutMain extends BaseScriptComponent {
         this.printSheet.setPrintStrayActive(false);
         this.printSheet.showPrint("final");
         this.audio.playPaperPeel();
-        this.setStatus(STATUS.finished(straySpots >= 0 ? straySpots : 0));
+        if (straySpots >= 0) this.finalStraySpots = straySpots;
+        this.setStatus(STATUS.finished(this.finalStraySpots));
     }
 
     private playClearedChime(): void {
@@ -413,8 +434,8 @@ export class LastCutMain extends BaseScriptComponent {
     private progressStatus(): string {
         if (this.state === null) return "";
         const layer = this.state.getLayer();
-        if (layer >= 2) return STATUS.finished(0);
-        if (this.state.getRemainingTargetCount() === 0) return STATUS.cleared(layer);
+        if (layer >= 2) return STATUS.finished(this.finalStraySpots);
+        if (this.state.getRemainingTargetCount() === 0) return STATUS.cleared;
         return STATUS.progress(layer);
     }
 
@@ -514,9 +535,11 @@ export class LastCutMain extends BaseScriptComponent {
         const want = this.glassesOn ? 1 : 0;
         const step = dt / Math.max(0.05, LastCutDefaults.glassesFadeSeconds);
         this.glassesMix = want > this.glassesMix ? Math.min(want, this.glassesMix + step) : Math.max(want, this.glassesMix - step);
+        const m = this.glassesMix * this.glassesMix * (3 - 2 * this.glassesMix);
+        if (this.grounding !== null) this.grounding.update(dt, m, this.printSheet.isProofPresent(), this.printSheet.getStandingAlpha());
         if (this.glassesMix === this.glassesMixShown) return;
         this.glassesMixShown = this.glassesMix;
-        const m = this.glassesMix * this.glassesMix * (3 - 2 * this.glassesMix);
+        this.controls.setGlassesLook(m);
         const blockA = 1 + (LastCutDefaults.glassesBlockAlpha - 1) * m;
         const matA = 1 + (LastCutDefaults.glassesMatAlpha - 1) * m;
         this.writeAlpha(this.blockMat, blockA);
@@ -752,5 +775,44 @@ export class LastCutMain extends BaseScriptComponent {
 
     getProgressFraction(): number {
         return this.hud.getProgress();
+    }
+
+    /** The status line as shown on the tray. */
+    getStatusText(): string {
+        return this.controls.getStatus();
+    }
+
+    /** The button glowing as the next step: "none", "test" or "print". */
+    getNextAction(): string {
+        return this.controls.getNextAction();
+    }
+
+    isTestPrintEnabled(): boolean {
+        return this.controls.isTestPrintEnabled();
+    }
+
+    isPrintColourEnabled(): boolean {
+        return this.controls.isPrintColourEnabled();
+    }
+
+    isFinishedLook(): boolean {
+        return this.controls.isFinishedLook();
+    }
+
+    /** Tray plate colour (lighter in Glasses view). */
+    getTrayPanelColour(): vec4 {
+        return this.controls.getPanelColour();
+    }
+
+    isProofStandVisible(): boolean {
+        return this.grounding !== null && this.grounding.isStandVisible();
+    }
+
+    areBlockCornerTicksVisible(): boolean {
+        return this.grounding !== null && this.grounding.areBlockTicksVisible();
+    }
+
+    areProofCornerTicksVisible(): boolean {
+        return this.grounding !== null && this.grounding.areProofTicksVisible();
     }
 }

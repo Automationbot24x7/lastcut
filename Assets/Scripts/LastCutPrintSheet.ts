@@ -69,6 +69,7 @@ export class LastCutPrintSheet extends BaseScriptComponent {
 
   private ghostShowing = false
   private ghostElapsed = 0
+  private ghostLevel = 0
 
   private pulseTime = 0
 
@@ -205,6 +206,20 @@ export class LastCutPrintSheet extends BaseScriptComponent {
     return this.ghostShowing
   }
 
+  /** Whether a proof or the finished-picture ghost is up, or on its way up (not folding away). */
+  isProofPresent(): boolean {
+    if (!this.ready) return false
+    return this.ghostShowing || (this.printHinge.enabled && this.anim !== "fold" && this.sheetAlpha > 0.05)
+  }
+
+  /** How much a proof or the finished-picture ghost stands on the stand right now, 0 to 1. */
+  getStandingAlpha(): number {
+    if (!this.ready) return 0
+    const proof = this.printHinge.enabled ? this.landedFactor() * this.sheetAlpha : 0
+    const ghost = this.ghostShowing ? this.ghostLevel : 0
+    return Math.max(proof, ghost)
+  }
+
   /** 0 while the sheet lies on the block, 1 once it stands behind it. */
   getTurnProgress(): number {
     return this.progress
@@ -322,6 +337,7 @@ export class LastCutPrintSheet extends BaseScriptComponent {
     const fade = Math.min(LastCutDefaults.ghostFadeSeconds, this.ghostSeconds)
     const kIn = Math.min(1, this.ghostElapsed / 0.25)
     const kOut = fade > 0 && remaining < fade ? Math.max(0, remaining / fade) : 1
+    this.ghostLevel = kIn * kOut
     this.writeAlpha(this.finishedGhost, this.ghostAlpha * kIn * kOut)
   }
 

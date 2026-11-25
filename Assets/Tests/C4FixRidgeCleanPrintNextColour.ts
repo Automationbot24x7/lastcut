@@ -39,6 +39,9 @@ export class C4FixRidgeCleanPrintNextColour extends Scenario {
     expect(isEnabledInHierarchy("BlockStrayMarks")).toBe(false)
     expect(main.isTestPrintShowing()).toBe(false)
     expect(main.getChimeCount()).toBe(chimesBefore + 1)
+    // All carved: the tray's next-step glow moves to Test print.
+    print(`[C4] next step after the fix: ${main.getNextAction()}, status "${main.getStatusText()}"`)
+    expect(main.getNextAction()).toBe("test")
 
     // New test print is clean.
     await pressButton("TestPrintButton")
@@ -46,6 +49,10 @@ export class C4FixRidgeCleanPrintNextColour extends Scenario {
     expect(main.isTestPrintShowing()).toBe(true)
     expect(main.getLastTestPrintStrayCount()).toBe(0)
     expect(isEnabledInHierarchy("PrintStrayMarks")).toBe(false)
+    // Clean: the glow moves to Print this colour, and the status says so in three words.
+    print(`[C4] next step after a clean test print: ${main.getNextAction()}, status "${main.getStatusText()}"`)
+    expect(main.getNextAction()).toBe("print")
+    expect(main.getStatusText()).toBe("Clean. Print orange")
 
     // Print this colour moves the guide to colour 2 (paper and orange areas, mirrored).
     await pressButton("PrintColourButton")
@@ -67,5 +74,7 @@ export class C4FixRidgeCleanPrintNextColour extends Scenario {
     expect(mismatch).toBe(0)
     expect(newTargets).toBeGreaterThan(100)
     expect(main.getStepLabel()).toBe("Colour 2 of 2")
+    // Carving again: no button glows until colour 2 is cleared.
+    expect(main.getNextAction()).toBe("none")
   }
 }

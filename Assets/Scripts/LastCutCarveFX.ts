@@ -299,7 +299,7 @@ export class LastCutCarveFX extends BaseScriptComponent {
     if (s === null) return
     s.state = "growing"
     s.t = 0
-    s.scale = 0.8 + Math.random() * 0.6
+    s.scale = 0.95 + Math.random() * 0.35
     s.born = this.clock
     s.rot = quat.angleAxis(Math.atan2(this.back.x, this.back.z) + Math.PI / 2, vec3.up())
     s.pos = this.bladePoint(local)
@@ -322,11 +322,12 @@ export class LastCutCarveFX extends BaseScriptComponent {
       }
       return
     }
-    const side = new vec3(this.back.z, 0, -this.back.x).uniformScale((Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 5))
-    const behind = this.back.uniformScale(2 + Math.random() * 4)
-    s.vel = side.add(behind).add(new vec3(0, 11 + Math.random() * 9, 0))
+    // A small hop: the curl lands within about a centimetre of the cut, tucked beside it.
+    const side = new vec3(this.back.z, 0, -this.back.x).uniformScale((Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 1.6))
+    const behind = this.back.uniformScale(0.5 + Math.random() * 1.5)
+    s.vel = side.add(behind).add(new vec3(0, 6 + Math.random() * 4, 0))
     s.spinAxis = new vec3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5).normalize()
-    s.spinRate = (5 + Math.random() * 9) * (Math.random() < 0.5 ? -1 : 1)
+    s.spinRate = (3 + Math.random() * 5) * (Math.random() < 0.5 ? -1 : 1)
     s.state = "flying"
     s.t = 0
     s.pos = this.bladePoint(local)
@@ -362,9 +363,10 @@ export class LastCutCarveFX extends BaseScriptComponent {
         const floor = this.floorAt(s.pos.x, s.pos.z)
         if (s.pos.y <= floor && s.vel.y < 0) {
           s.pos = new vec3(s.pos.x, floor, s.pos.z)
-          // Settle upright on its curl, keeping the turn about the vertical and a slight lean.
+          // Settle on its flat side with the curl up, keeping the turn about the vertical and
+          // only a slight lean, so it lies low on the surface.
           const fwd = s.rot.multiplyVec3(vec3.forward())
-          s.rot = quat.angleAxis(Math.atan2(fwd.x, fwd.z), vec3.up()).multiply(quat.angleAxis((Math.random() - 0.5) * 0.7, vec3.forward()))
+          s.rot = quat.angleAxis(Math.atan2(fwd.x, fwd.z), vec3.up()).multiply(quat.angleAxis((Math.random() - 0.5) * 0.3, vec3.forward()))
           s.state = "resting"
           s.t = 0
         }

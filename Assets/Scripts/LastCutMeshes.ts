@@ -1,15 +1,16 @@
 // LastCutMeshes: plain module (not a component).
 // Owns: every runtime-built mesh: flat layer quads, the bevelled lino block body, the cursor
-// ring, the progress ring and swatch discs, the V-gouge, the lino shaving curls, and the
-// proof sheet grid (whose vertices LastCutPrintSheet moves each frame).
-// Coloured parts sample the 8 x 1 palette texture from LastCutTextures (u = slot centre).
+// ring, the progress ring and swatch discs, the V-gouge (smooth shaded), the lino shaving
+// curls, the proof stand bars, the corner ticks, and the proof sheet grid (whose vertices
+// LastCutPrintSheet moves each frame).
+// Coloured parts sample the 12 x 1 palette texture from LastCutTextures (u = slot centre).
 // Every triangle is wound counter-clockwise seen from its outward normal (checked in code).
 // @inputs: none.
 // Must not: hold scene state, timers or textures.
 
 import { PaletteSlot, PALETTE_SLOTS } from "./LastCutTextures";
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 
 const LAYOUT = [
     { name: "position", components: 3 },
@@ -21,6 +22,10 @@ class Builder {
     readonly v: number[] = [];
     readonly i: number[] = [];
     private count = 0;
+
+    vertexCount(): number {
+        return this.count;
+    }
 
     vertex(p: V3, n: V3, u: number, w: number): number {
         this.v.push(p[0], p[1], p[2], n[0], n[1], n[2], u, w);
@@ -192,63 +197,86 @@ export function buildFrameXZ(halfW: number, halfD: number, width: number, y: num
     return b.build();
 }
 
-// Lathe around +Y. profile: [y, radius] from the bottom up; slots: palette slot per segment.
-function lathe(b: Builder, profile: number[][], slots: number[], segments: number, squashX: number = 1): void {
-    for (let s = 0; s < profile.length - 1; s++) {
-        const [ya, ra] = profile[s];
-        const [yb, rb] = profile[s + 1];
-        const uv = flatUV(slots[s]);
+// Smooth lathe around +Y. profile: [y, radius] from the bottom up; slots: palette slot per
+// segment. Each profile point gets one shared ring of vertices with per-vertex normals, so the
+// surface shades smoothly around and along it (no facets). A kink sharper than creaseDeg (the
+// step up to the ferrule) keeps a hard edge.
+function latheSmooth(b: Builder, profile: number[][], slots: number[], segments: number, creaseDeg: number = 35): void {
+    const n = profile.length;
+    // Outward normal of each segment in the (radial, y) plane.
+    const segN: number[][] = [];
+    for (let s = 0; s < n - 1; s++) {
+        const dy = profile[s + 1][0] - profile[s][0];
+        const dr = profile[s + 1][1] - profile[s][1];
+        const l = Math.hypot(dy, dr) || 1;
+        segN.push([dy / l, -dr / l]);
+    }
+    const cosCrease = Math.cos((creaseDeg * Math.PI) / 180);
+    const endNormal = (s: number, other: number): number[] => {
+        const a = segN[s];
+        if (other < 0 || other >= n - 1) return a;
+        const o = segN[other];
+        if (a[0] * o[0] + a[1] * o[1] < cosCrease) return a;
+        const m = [a[0] + o[0], a[1] + o[1]];
+        const l = Math.hypot(m[0], m[1]) || 1;
+        return [m[0] / l, m[1] / l];
+    };
+    for (let s = 0; s < n - 1; s++) {
+        const u = slotU(slots[s]);
+        const ends: [number[], number[]][] = [
+            [profile[s], endNormal(s, s - 1)],
+            [profile[s + 1], endNormal(s, s + 1)],
+        ];
+        const base = b.vertexCount();
+        for (const [pt, nn] of ends) {
+            for (let k = 0; k <= segments; k++) {
+                const a = (k / segments) * Math.PI * 2;
+                const c = Math.cos(a);
+                const si = Math.sin(a);
+                b.vertex([pt[1] * c, pt[0], pt[1] * si], [nn[0] * c, nn[1], nn[0] * si], u, 0.5);
+            }
+        }
+        const row = segments + 1;
         for (let k = 0; k < segments; k++) {
-            const a0 = (k / segments) * Math.PI * 2;
-            const a1 = ((k + 1) / segments) * Math.PI * 2;
-            const am = (a0 + a1) / 2;
-            const p: V3[] = [
-                [ra * Math.cos(a0) * squashX, ya, ra * Math.sin(a0)],
-                [ra * Math.cos(a1) * squashX, ya, ra * Math.sin(a1)],
-                [rb * Math.cos(a1) * squashX, yb, rb * Math.sin(a1)],
-                [rb * Math.cos(a0) * squashX, yb, rb * Math.sin(a0)],
-            ];
-            const slope = (ra - rb) / Math.max(1e-4, Math.abs(yb - ya) + Math.abs(ra - rb));
-            const out: V3 = [Math.cos(am), slope, Math.sin(am)];
-            b.quad(p, out, uv);
+            const A = base + k;
+            const B = base + k + 1;
+            const C = base + row + k + 1;
+            const D = base + row + k;
+            // Counter-clockwise seen from outside.
+            b.i.push(A, D, C, A, C, B);
         }
     }
 }
 
 /**
- * Small V-gouge: steel tip at the origin, shaft and brass ferrule, a beech mushroom
- * handle, all along +Y (about 9.6 cm). The carving script tilts it along the stroke.
+ * Small V-gouge: steel tip at the origin, shaft and brass ferrule, a warm beech mushroom
+ * handle, all along +Y (about 9.6 cm), smooth shaded. The carving script tilts it along the
+ * stroke.
  */
 export function buildGouge(): RenderMesh {
     const b = new Builder();
     const steel = PaletteSlot.steel;
-    lathe(
-        b,
-        [
-            [0.0, 0.02],
-            [0.35, 0.13],
-            [3.4, 0.13],
-            [3.45, 0.36],
-            [4.1, 0.36],
-            [4.15, 0.42],
-            [5.2, 0.55],
-            [6.8, 0.68],
-            [8.2, 0.86],
-            [8.9, 0.92],
-            [9.3, 0.8],
-            [9.6, 0.0],
-        ],
-        [steel, steel, PaletteSlot.brass, PaletteSlot.brass, PaletteSlot.woodDark, PaletteSlot.wood, PaletteSlot.wood, PaletteSlot.wood, PaletteSlot.wood, PaletteSlot.woodDark, PaletteSlot.woodDark],
-        14,
-        1.0
-    );
+    const brass = PaletteSlot.brass;
+    const wood = PaletteSlot.wood;
+    const profile = [
+        [0.0, 0.02], [0.35, 0.13], [3.4, 0.13],
+        [3.45, 0.36], [4.1, 0.36],
+        [4.16, 0.41], [4.6, 0.455], [5.1, 0.5], [5.7, 0.56], [6.4, 0.63], [7.1, 0.71], [7.7, 0.78],
+        [8.15, 0.85], [8.5, 0.895], [8.8, 0.915], [9.05, 0.895], [9.25, 0.83], [9.4, 0.71],
+        [9.51, 0.53], [9.57, 0.3], [9.6, 0.0],
+    ];
+    const slots: number[] = [steel, steel, brass, brass];
+    while (slots.length < profile.length - 1) slots.push(wood);
+    slots[slots.length - 1] = PaletteSlot.woodDark;
+    latheSmooth(b, profile, slots, 32);
     return b.build();
 }
 
 /**
- * A curled lino shaving: a thin strip that leaves the blade straight, then rolls into a
- * tightening corkscrew. `variant` picks one of many shapes (turns, curl radius, width, how
- * far the curl drifts sideways), so no two shavings look alike. About 0.5 to 0.9 cm long.
+ * A lino shaving: a wide, thin strip that leaves the blade lying flat along the cut, then
+ * rolls into a low, flattened curl (under one and a half turns), like a real lino curl rather
+ * than a spring. Its top is the lino surface, its inside the pale fresh-cut lino. `variant`
+ * picks one of many shapes, so no two look alike. About 0.5 to 0.8 cm long, 0.2 cm high.
  */
 export function buildShaving(variant: number): RenderMesh {
     let seed = (Math.imul(variant + 1, 0x9e3779b1) >>> 0) || 1;
@@ -258,35 +286,106 @@ export function buildShaving(variant: number): RenderMesh {
         seed ^= seed << 5;
         return ((seed >>> 0) % 10000) / 10000;
     };
-    const turns = 1.1 + rnd() * 1.4;
-    const r0 = 0.3 + rnd() * 0.14;
-    const r1 = 0.07 + rnd() * 0.07;
-    const w0 = 0.15 + rnd() * 0.08;
-    const w1 = 0.05 + rnd() * 0.05;
-    const drift = 0.06 + rnd() * 0.26; // sideways drift per turn (corkscrew)
-    const lead = rnd() * 0.3; // straight part still lying along the cut
+    const turns = 0.7 + rnd() * 0.65;
+    const r0 = 0.17 + rnd() * 0.07;
+    const r1 = 0.07 + rnd() * 0.04;
+    const w0 = 0.24 + rnd() * 0.1;
+    const w1 = 0.13 + rnd() * 0.06;
+    const drift = 0.01 + rnd() * 0.04; // barely any sideways drift: a curl, not a corkscrew
+    const lead = 0.12 + rnd() * 0.28; // flat tail still lying along the cut
+    const flat = 0.5 + rnd() * 0.15; // squashes the curl's height
     const b = new Builder();
-    const steps = Math.ceil(18 + turns * 16);
+    const steps = Math.ceil(16 + turns * 18);
     let prevA: V3 | null = null;
     let prevB: V3 | null = null;
     for (let k = 0; k <= steps; k++) {
         const t = k / steps;
         const ang = t * turns * Math.PI * 2;
         const rad = r0 + (r1 - r0) * Math.pow(t, 0.8);
-        const leadIn = lead * (1 - t);
+        const leadIn = lead * (1 - t) * (1 - t);
         const cx = rad * Math.sin(ang) - leadIn;
-        const cy = r0 - rad * Math.cos(ang);
+        const cy = (r0 - rad * Math.cos(ang)) * flat;
         const cz = drift * (ang / (Math.PI * 2));
         const half = (w0 + (w1 - w0) * t) / 2;
         const p: V3 = [cx, cy, cz - half];
         const q: V3 = [cx, cy, cz + half];
         if (prevA !== null && prevB !== null) {
-            const out: V3 = [Math.sin(ang), -Math.cos(ang), 0];
+            const out: V3 = [Math.sin(ang) * flat, -Math.cos(ang), 0];
             b.quad([prevA, p, q, prevB], out, flatUV(PaletteSlot.bevel));
             b.quad([prevA, prevB, q, p], [-out[0], -out[1], 0], flatUV(PaletteSlot.shavingUnder));
         }
         prevA = p;
         prevB = q;
+    }
+    return b.build();
+}
+
+/**
+ * Square bars between point pairs, in one mesh (the proof stand). Each face takes a palette
+ * slot by how much it faces the room light: lit, side or shade, so the unlit stand still reads
+ * as solid wood.
+ */
+export function buildBars(bars: { a: V3; b: V3; thick: number }[], lit: number, side: number, shade: number): RenderMesh {
+    const b = new Builder();
+    const light = normalize([0.3, 1.0, 0.45]);
+    const pick = (nrm: V3): number => {
+        const d = dot(nrm, light);
+        return d > 0.45 ? lit : d > -0.15 ? side : shade;
+    };
+    for (const bar of bars) {
+        const axis = normalize(sub(bar.b, bar.a));
+        const ref: V3 = Math.abs(axis[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+        const e1 = normalize(cross(axis, ref));
+        const e2 = normalize(cross(axis, e1));
+        const h = bar.thick / 2;
+        const corner = (p: V3, s1: number, s2: number): V3 => [
+            p[0] + (e1[0] * s1 + e2[0] * s2) * h,
+            p[1] + (e1[1] * s1 + e2[1] * s2) * h,
+            p[2] + (e1[2] * s1 + e2[2] * s2) * h,
+        ];
+        // Four long faces: +e1, -e1, +e2, -e2.
+        const faces: [number[], V3][] = [
+            [[1, -1, 1, 1], e1],
+            [[-1, -1, -1, 1], [-e1[0], -e1[1], -e1[2]]],
+            [[-1, 1, 1, 1], e2],
+            [[-1, -1, 1, -1], [-e2[0], -e2[1], -e2[2]]],
+        ];
+        for (const [t, nrm] of faces) {
+            const p0 = corner(bar.a, t[0], t[1]);
+            const p1 = corner(bar.a, t[2], t[3]);
+            const p2 = corner(bar.b, t[2], t[3]);
+            const p3 = corner(bar.b, t[0], t[1]);
+            b.quad([p0, p1, p2, p3], nrm, flatUV(pick(nrm)));
+        }
+        // End caps.
+        const caps: [V3, number][] = [[bar.a, -1], [bar.b, 1]];
+        for (const [p, sgn] of caps) {
+            const nrm: V3 = [axis[0] * sgn, axis[1] * sgn, axis[2] * sgn];
+            b.quad([corner(p, -1, -1), corner(p, 1, -1), corner(p, 1, 1), corner(p, -1, 1)], nrm, flatUV(pick(nrm)));
+        }
+    }
+    return b.build();
+}
+
+/**
+ * Thin L-shaped corner ticks at the four corners of a rectangle: centre, its two in-plane
+ * unit axes, half sizes along each, the plane normal, arm length and line width. Each L sits
+ * on the corner and points inward along both edges.
+ */
+export function buildCornerTicks(centre: V3, ax: V3, az: V3, normal: V3, halfA: number, halfB: number, arm: number, width: number, slot: number): RenderMesh {
+    const b = new Builder();
+    const uv = flatUV(slot);
+    const at = (p: V3, dx: number, dz: number): V3 => [
+        p[0] + ax[0] * dx + az[0] * dz,
+        p[1] + ax[1] * dx + az[1] * dz,
+        p[2] + ax[2] * dx + az[2] * dz,
+    ];
+    for (const sa of [-1, 1]) {
+        for (const sb of [-1, 1]) {
+            const c = at(centre, sa * halfA, sb * halfB);
+            b.quad([c, at(c, -sa * arm, 0), at(c, -sa * arm, -sb * width), at(c, 0, -sb * width)], normal, uv);
+            b.quad([at(c, 0, -sb * width), at(c, -sa * width, -sb * width), at(c, -sa * width, -sb * arm), at(c, 0, -sb * arm)], normal, uv);
+        }
     }
     return b.build();
 }

@@ -7,8 +7,10 @@
 // column holding the status line above a row of buttons). Craft icons: a peeling print for
 // Test print, a brayer for Print this colour, an eye for Show finished picture, glasses for
 // Glasses view (drawn by tools/make_icons.py).
-// It is a passive view: it shows the status string it is given, greys out the Print button
-// on request, and reports presses through events.
+// It is a passive view: it shows the status string it is given (short, large type), puts a
+// pulsing glow ring around the button to press next, dims disabled buttons clearly, turns the
+// status gold when the print is finished, lightens its plate in Glasses view, and reports
+// presses through events.
 //
 // @inputs (look only): statusColour, panelColour, statusTextSize, buttonTextSize.
 //
@@ -36,6 +38,7 @@ import {CanvasController} from "UIKit.lspkg/Scripts/Utility/CanvasController"
 import {createChildSceneObjectWithParentLayer, setTransformZOffset} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 import {enableDepthOcclusion} from "UIKit.lspkg/Scripts/Utility/UIKitUtilities"
 import {RoundedRectangle, RoundedRectBlendMode} from "UIKit.lspkg/Scripts/Visuals/RoundedRectangle/RoundedRectangle"
+import {LastCutDefaults} from "./LastCutSceneContracts"
 
 // ---- Scene object names (LEAF finds these by name; never rename) ----
 const STATUS_NAME = "StatusText"
@@ -57,16 +60,16 @@ const GLASSES_VIEW_LABEL = "Glasses"
 // label fits its button on one line at these sizes (a wrapped second line would be cut
 // off). These are layout invariants, not look knobs.
 const PANEL_W = 15.8
-const PANEL_H = 3.5
+const PANEL_H = 3.75
 const PANEL_CORNER_CM = 0.55
 const PANEL_BORDER_CM = 0.06
 const PAD_X = 0.3
 const PAD_Y = 0.22
 const ROW_GAP = 0.14
-const STATUS_H = 0.86
+const STATUS_H = 1.1
 const BUTTON_GAP = 0.2
 const INNER_W = PANEL_W - 2 * PAD_X // 15.2
-const BUTTON_H = PANEL_H - 2 * PAD_Y - STATUS_H - ROW_GAP // 2.06
+const BUTTON_H = PANEL_H - 2 * PAD_Y - STATUS_H - ROW_GAP // 2.07
 const TOGGLE_W = 2.5
 const BUTTON_W = (INNER_W - 3 * BUTTON_GAP - TOGGLE_W) / 3 // 4.03
 const BUTTON_DEPTH = 0.6
@@ -74,22 +77,37 @@ const ICON_CM = 0.78
 const BUTTON_CONTENT_SPACING = 0.1
 const BUTTON_CONTENT_PAD_X = 0.15
 const BUTTON_CONTENT_PAD_Y = 0.2
-// The colour marker (swatches and "Colour 1 of 2") docks at the left of the status line.
-const MARKER_W = 3.8
+// The colour marker (two swatches and the progress ring) docks at the left of the status line.
+const MARKER_W = 2.1
 // One +Z lift for the layer stacked on the backing (status text and buttons). Flex keeps Z,
 // so this is set once on the content host and never per nesting level.
 const CONTENT_Z = 0.1
 
 // ---- Look defaults ----
 // Text sizes are font units, sized so the longest label ("Show finished picture") fits its
-// 4 cm button on one line and the status line fits beside the colour marker, read from
-// about 50 cm.
-const DEFAULT_STATUS_TEXT_SIZE = 13.5
-const DEFAULT_BUTTON_TEXT_SIZE = 12.5
+// 4 cm button on one line. The status line is about twice the round 2 size (18), and every
+// status is six words or fewer, so it reads at a glance from about 55 cm.
+const DEFAULT_STATUS_TEXT_SIZE = 34
+const DEFAULT_BUTTON_TEXT_SIZE = 17
 const DEFAULT_STATUS_COLOUR = new vec4(0.96, 0.94, 0.9, 1)
 const DEFAULT_PANEL_COLOUR = new vec4(0.09, 0.1, 0.13, 0.85)
 const PANEL_BORDER_COLOUR = new vec4(0.55, 0.58, 0.66, 0.55)
-const STATUS_WEIGHT = 500
+const STATUS_WEIGHT = 600
+// Next-step glow: the guide's cyan, which already means "act here". A border-only ring just
+// outside the button's outline, so it never covers the face.
+const NEXT_GLOW_COLOUR = new vec4(0.35, 1.0, 0.95, 1)
+const NEXT_GLOW_PAD = 0.17
+const NEXT_GLOW_BORDER = 0.11
+const NEXT_GLOW_HZ = 0.9
+const NEXT_LABEL_COLOUR = new vec4(0.78, 1.0, 0.97, 1)
+const DISABLED_OPACITY = 0.25
+// Finished: warm gold status and plate border.
+const FINISHED_COLOUR = new vec4(1.0, 0.84, 0.42, 1)
+const FINISHED_BORDER_COLOUR = new vec4(1.0, 0.8, 0.35, 0.95)
+const FINISHED_BORDER_CM = 0.09
+
+/** Which button to press next: none (keep carving), Test print, or Print this colour. */
+export type LastCutNextAction = "none" | "test" | "print"
 
 const UI_THEME = "System3"
 const BUTTON_SHAPE = "Rectangle"
@@ -108,8 +126,8 @@ export class LastCutControlsUI extends BaseScriptComponent {
   panelColour: vec4 = new vec4(0.09, 0.1, 0.13, 0.85)
 
   @input
-  @widget(new SliderWidget(0, 30, 0.5))
-  @hint("Status line text size in font units (0 = layout default).")
+  @widget(new SliderWidget(0, 48, 0.5))
+  @hint("Status line text size in font units (0 = layout default, 34).")
   statusTextSize: number = 0
 
   @input
@@ -144,16 +162,27 @@ export class LastCutControlsUI extends BaseScriptComponent {
   private statusValue: string = ""
   private statusWasSet: boolean = false
   private printColourEnabled: boolean = true
+  private testPrintEnabled: boolean = true
   private built: boolean = false
+
+  private plate: RoundedRectangle | null = null
+  private readonly contents: Map<string, ElementContent> = new Map()
+  private readonly glows: Map<string, RoundedRectangle> = new Map()
+  private readonly looksShown: Map<string, number> = new Map()
+  private nextAction: LastCutNextAction = "none"
+  private finished: boolean = false
+  private glassesMix: number = 0
+  private clock: number = 0
 
   onAwake(): void {
     this.createEvent("OnDestroyEvent").bind(() => this.release())
+    this.createEvent("UpdateEvent").bind(() => this.onUpdate())
     this.build()
   }
 
   // ---- Public API (ui_api contract) ----
 
-  /** Shows `text` on the status line. Wraps to two lines and shrinks if it is ever longer. */
+  /** Shows `text` on the status line. Shrinks to the line's width if it is ever longer. */
   public setStatus(text: string): void {
     this.statusValue = text === undefined || text === null ? "" : text
     this.statusWasSet = true
@@ -168,6 +197,42 @@ export class LastCutControlsUI extends BaseScriptComponent {
     if (this.printColourButton && !isNull(this.printColourButton)) {
       this.printColourButton.inactive = !enabled
     }
+    this.refreshButtonLooks()
+  }
+
+  /** Enables or greys out the Test print button (off once both colours are printed). */
+  public setTestPrintEnabled(enabled: boolean): void {
+    if (enabled === this.testPrintEnabled && this.built) return
+    this.testPrintEnabled = enabled
+    if (this.testPrintButton && !isNull(this.testPrintButton)) {
+      this.testPrintButton.inactive = !enabled
+    }
+    this.refreshButtonLooks()
+  }
+
+  /** Puts the pulsing glow ring on the button to press next (or on none while carving). */
+  public setNextAction(next: LastCutNextAction): void {
+    if (next === this.nextAction) return
+    this.nextAction = next
+    this.refreshButtonLooks()
+  }
+
+  /** Finished look: gold status line and plate border. */
+  public setFinished(on: boolean): void {
+    if (on === this.finished) return
+    this.finished = on
+    if (this.statusText && !isNull(this.statusText)) {
+      this.statusText.textFill.color = on ? FINISHED_COLOUR : this.resolveColour(this.statusColour, DEFAULT_STATUS_COLOUR)
+    }
+    this.applyPlateLook()
+  }
+
+  /** Glasses view, 0 to 1: the plate lightens so it still reads on the display. */
+  public setGlassesLook(mix: number): void {
+    const m = Math.max(0, Math.min(1, mix))
+    if (Math.abs(m - this.glassesMix) < 0.002) return
+    this.glassesMix = m
+    this.applyPlateLook()
   }
 
   // ---- Added read-only helpers (safe for tests and other scripts) ----
@@ -183,6 +248,26 @@ export class LastCutControlsUI extends BaseScriptComponent {
   /** Whether the Print this colour button currently accepts pinches. */
   public isPrintColourEnabled(): boolean {
     return this.printColourEnabled
+  }
+
+  /** Whether the Test print button currently accepts pinches. */
+  public isTestPrintEnabled(): boolean {
+    return this.testPrintEnabled
+  }
+
+  /** The button that glows as the next step. */
+  public getNextAction(): LastCutNextAction {
+    return this.nextAction
+  }
+
+  /** Whether the finished look is on. */
+  public isFinishedLook(): boolean {
+    return this.finished
+  }
+
+  /** Current tray plate colour (lighter in Glasses view). */
+  public getPanelColour(): vec4 {
+    return this.plate ? this.plate.backgroundColor : this.resolveColour(this.panelColour, DEFAULT_PANEL_COLOUR)
   }
 
   /** The slot at the left of the status line where the colour marker docks. */
@@ -307,7 +392,9 @@ export class LastCutControlsUI extends BaseScriptComponent {
     column.addItems([rowItem])
 
     this.testPrintButton = this.buildButton(root, row, rowFlex, TEST_PRINT_NAME, TEST_PRINT_LABEL, peelIcon, BUTTON_W, false, () => {
-      this.testPrintEvent.invoke()
+      if (this.testPrintEnabled) {
+        this.testPrintEvent.invoke()
+      }
     })
     this.printColourButton = this.buildButton(root, row, rowFlex, PRINT_COLOUR_NAME, PRINT_COLOUR_LABEL, brayerIcon, BUTTON_W, false, () => {
       if (this.printColourEnabled) {
@@ -324,8 +411,81 @@ export class LastCutControlsUI extends BaseScriptComponent {
       this.glassesViewEvent.invoke(this.glassesOn)
     })
 
+    // Next-step glow rings, one per action button (only one shows at a time).
+    this.addGlow(TEST_PRINT_NAME, this.testPrintButton, BUTTON_W)
+    this.addGlow(PRINT_COLOUR_NAME, this.printColourButton, BUTTON_W)
+
     // Apply any state pushed before the build (or keep the default enabled state).
     this.printColourButton.inactive = !this.printColourEnabled
+    this.testPrintButton.inactive = !this.testPrintEnabled
+    this.refreshButtonLooks()
+  }
+
+  // A border-only rounded ring just outside the button, on the button's own host so it
+  // follows the flex layout.
+  private addGlow(name: string, button: Button, width: number): void {
+    const host = button.getSceneObject()
+    const glowObj = this.findOrCreateChild(host, "NextGlow")
+    this.resetHost(glowObj, 0)
+    const ring = this.getOrAdd<RoundedRectangle>(glowObj, RoundedRectangle.getTypeName())
+    ring.size = new vec2(width + 2 * NEXT_GLOW_PAD, BUTTON_H + 2 * NEXT_GLOW_PAD)
+    ring.cornerRadius = 0.42
+    ring.gradient = false
+    ring.backgroundColor = new vec4(0, 0, 0, 0)
+    ring.border = true
+    ring.borderSize = NEXT_GLOW_BORDER
+    ring.borderColor = NEXT_GLOW_COLOUR
+    ring.blendMode = RoundedRectBlendMode.Normal
+    glowObj.enabled = false
+    this.glows.set(name, ring)
+  }
+
+  // Glow on the next button, clear dimming on disabled ones. Only touches a button whose look
+  // changed: UIKit restyles its text and icon on every write.
+  private refreshButtonLooks(): void {
+    const states: [string, boolean, boolean][] = [
+      [TEST_PRINT_NAME, this.testPrintEnabled, this.nextAction === "test"],
+      [PRINT_COLOUR_NAME, this.printColourEnabled, this.nextAction === "print"],
+    ]
+    for (const [name, enabled, next] of states) {
+      const glow = this.glows.get(name)
+      const content = this.contents.get(name)
+      if (!glow || isNull(glow) || !content || isNull(content)) continue // not built yet
+      const key = (enabled ? 1 : 0) + (next ? 2 : 0)
+      if (this.looksShown.get(name) === key) continue
+      this.looksShown.set(name, key)
+      const lit = enabled && next
+      glow.getSceneObject().enabled = lit
+      content.opacity = enabled ? 1 : DISABLED_OPACITY
+      content.useTextColorOverride = lit
+      if (lit) content.textColorOverride = NEXT_LABEL_COLOUR
+    }
+  }
+
+  private onUpdate(): void {
+    this.clock += getDeltaTime()
+    const name = this.nextAction === "test" ? TEST_PRINT_NAME : this.nextAction === "print" ? PRINT_COLOUR_NAME : ""
+    if (name === "") return
+    const glow = this.glows.get(name)
+    if (!glow || isNull(glow) || !glow.getSceneObject().enabled) return
+    const a = 0.62 + 0.38 * Math.sin(this.clock * 2 * Math.PI * NEXT_GLOW_HZ)
+    glow.borderColor = new vec4(NEXT_GLOW_COLOUR.x, NEXT_GLOW_COLOUR.y, NEXT_GLOW_COLOUR.z, a)
+  }
+
+  private applyPlateLook(): void {
+    const plate = this.plate
+    if (!plate || isNull(plate)) return
+    const base = this.resolveColour(this.panelColour, DEFAULT_PANEL_COLOUR)
+    const g = LastCutDefaults.glassesPanelColour
+    const m = this.glassesMix
+    plate.backgroundColor = new vec4(
+      base.x + (g[0] - base.x) * m,
+      base.y + (g[1] - base.y) * m,
+      base.z + (g[2] - base.z) * m,
+      base.w + (g[3] - base.w) * m
+    )
+    plate.borderColor = this.finished ? FINISHED_BORDER_COLOUR : PANEL_BORDER_COLOUR
+    plate.borderSize = this.finished ? FINISHED_BORDER_CM : PANEL_BORDER_CM
   }
 
   private buildBacking(host: SceneObject): void {
@@ -338,6 +498,7 @@ export class LastCutControlsUI extends BaseScriptComponent {
     plate.borderSize = PANEL_BORDER_CM
     plate.borderColor = PANEL_BORDER_COLOUR
     plate.blendMode = RoundedRectBlendMode.Normal
+    this.plate = plate
     if (plate.initialized) {
       enableDepthOcclusion(plate)
     } else {
@@ -351,14 +512,15 @@ export class LastCutControlsUI extends BaseScriptComponent {
     if (!text || isNull(text)) {
       text = host.createComponent("Component.Text") as Text
     }
-    // Light, readable, centred, wraps to two lines and shrinks rather than spill.
+    // Light, readable, centred, one line at full size (every status is six words or fewer);
+    // an unexpectedly long line shrinks to fit the width rather than wrap into the buttons.
     text.size = this.resolveSize(this.statusTextSize, DEFAULT_STATUS_TEXT_SIZE)
     text.weight = STATUS_WEIGHT
     text.depthTest = true
     text.horizontalAlignment = HorizontalAlignment.Center
     text.verticalAlignment = VerticalAlignment.Center
-    text.horizontalOverflow = HorizontalOverflow.Wrap
-    text.verticalOverflow = VerticalOverflow.Shrink
+    text.horizontalOverflow = HorizontalOverflow.Shrink
+    text.verticalOverflow = VerticalOverflow.Overflow
     text.textFill.color = this.resolveColour(this.statusColour, DEFAULT_STATUS_COLOUR)
     text.layoutRect = Rect.create(-(INNER_W - MARKER_W) * 0.5, (INNER_W - MARKER_W) * 0.5, -STATUS_H * 0.5, STATUS_H * 0.5)
     // A status pushed before the build wins; otherwise keep any text authored on the host.
@@ -422,6 +584,7 @@ export class LastCutControlsUI extends BaseScriptComponent {
       content.textAlignment = TextAlignment.Center
       content.textSize = this.resolveSize(this.buttonTextSize, DEFAULT_BUTTON_TEXT_SIZE)
     }
+    this.contents.set(name, content)
     content.leadingIconSize = ICON_CM
     content.spacing = BUTTON_CONTENT_SPACING
     content.padding = {
