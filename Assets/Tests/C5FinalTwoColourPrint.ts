@@ -44,13 +44,15 @@ export class C5FinalTwoColourPrint extends Scenario {
     expect(isEnabledInHierarchy("PrintHinge")).toBe(true)
     expect(main.isGuideVisible()).toBe(false)
     expect(main.getChimeCount()).toBe(chimesBefore + 1)
-    // Finished is obvious: gold status, Test print and Print this colour both disabled, no glow.
-    print(`[C5] finished look ${main.isFinishedLook()}, status "${main.getStatusText()}", test print enabled ${main.isTestPrintEnabled()}, print enabled ${main.isPrintColourEnabled()}, next ${main.getNextAction()}`)
+    // Finished is obvious: gold status, Test print and Print violet both disabled, no outline,
+    // and View reference is gone (the real print stands there now).
+    print(`[C5] finished look ${main.isFinishedLook()}, status "${main.getStatusText()}", test print enabled ${main.isTestPrintEnabled()}, print enabled ${main.isPrintColourEnabled()}, next ${main.getNextAction()}, View reference shown ${main.isReferenceButtonVisible()}`)
     expect(main.isFinishedLook()).toBe(true)
     expect(main.getStatusText()).toBe("Finished: your two-colour print")
     expect(main.isTestPrintEnabled()).toBe(false)
     expect(main.isPrintColourEnabled()).toBe(false)
     expect(main.getNextAction()).toBe("none")
+    expect(main.isReferenceButtonVisible()).toBe(false)
 
     // Final print has both inks and dark paper, and matches the artwork.
     const w = main.getGridWidth()

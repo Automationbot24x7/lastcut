@@ -197,3 +197,61 @@ c3 checks the proof stand and that no button glows while a stray mark waits. c4 
 - Button labels stay at their round 2 size: "Show finished picture" already fills its button. Shorter labels would let them grow.
 - c6 slid the block 3.9 cm (7.2 in round 2): the test's drag moves a fixed step per frame, so it travels less on a busier preview. The smaller mat still leaves 13 cm of room sideways and 8.7 cm forward and back.
 - Feel unproven without glasses: how the white stray ring, the corner ticks and the lighter tray read on the real display.
+
+## Round 4: illustrated art and a provable loop (28 Nov 2026)
+
+The final review of round 3 said the payoff moment works (a mark on the proof, traced back to the ridge on the block) but asked for three things: a print worth pulling, buttons that say what to do next, and proof on camera that the loop is real. This round does those three things.
+
+### Where the carve data comes from
+
+Every carve in the preview comes from pinch strokes on the block: a pinch-drag with the mouse in Interactive Preview, or the LEAF tests' pinches, which go through the same interaction pipeline as a hand. The Lens computes every test print from the cells those pinches cleared. Nothing is a stored picture. Sensing a real lino block is not part of this build and is unproven.
+
+### What changed and why
+
+**A new picture: a kingfisher diving into a ripple.**
+- An image generator in our toolchain made three flat three-colour variants from one brief (prompts saved next to the chosen image). We picked variant B: a violet kingfisher against a dark night sky, diving at a broad ripple in violet water, with a burnt-orange breast and its reflection. Its beak and eye are dark paper against the violet, as the review asked, and it has no thin black outline round every shape (variants A and C did), so it is far easier to carve. On the glasses the dark sky is see-through, so the bird and the water sit on the real block.
+- `tools/clean_kingfisher.py` cleans that master into `Assets/Textures/gen/LinoArtKingfisher.png` by hand, in code: it pads the picture to the block's 4:3 with more sky and water, straightens the horizon, redraws the ripple (a splash under the beak tip, one ring broken round the beak, a near-side arc, all with slightly wobbly, tapered edges), moves the eye back on a rounder head, spreads the reflection bands, and trims small details back until neighbouring carved details stay at least 6 mm apart. It measures that gap exactly for both colours: the closest neighbours are 6.0 mm apart for colour 1 (dark paper) and for colour 2 (dark paper plus orange).
+- `tools/art_to_masks.py` turns it into the masks, guides and carve grid as before (default input is now the kingfisher). Colour 1 now has 8691 cells to carve (it was 2952), mostly the night sky: broad, easy strokes, and the edge snap keeps the bird's outline crisp. Colour 2 has 1468.
+- The old bird art and `tools/draw_art.py` are removed; they stay in the repo history. The Lens's own ink colours are unchanged: the master uses burnt orange, the Lens keeps a brighter orange because the glasses show dark colours faintly.
+
+**Labels that say what to do next.**
+- The print button is named after the colour it inks: "Print orange", then "Print violet" (was "Print this colour").
+- The button to press next gets a brighter, wider cyan outline that never fades below 80%.
+- "Show finished picture" is now "View reference", and it hides once both colours are printed, so nobody wonders whether the finished print is a stored image.
+- With the shorter labels, button text grew from 17 to 21. In Glasses view (block faded to 10%, tray plate lightened) every label still reads clearly against the room (`r4-5-glasses-view.png`).
+
+**The loop, provable on camera: a new LEAF scenario, demo_miss_fix.**
+It carves colour 1 with pinches but leaves the left side of the ripple ring standing. Test print: the proof shows a bar of orange across the dark ring with a white outline, and the same outline sits on that spot on the block. It then carves that ridge and test-prints again from the same viewpoint (the eye moved 0.00 cm): clean, and "Print orange" is next. Its `stop_at` setting (miss, proof, fixed, end) stops at each moment for rehearsal and capture, `hold_ms` sets a pause after each moment, and `glasses` (on) ends in Glasses view.
+
+**Tests kept up to date with the new art.** c2's stroke now runs across the night sky (its old row crossed the feather cuts, where the edge snap rightly holds the cut). c4 checks "Print orange" then "Print violet"; c5 checks View reference is hidden at the end. The test carver can now leave any patch of cells standing, not only a band of columns.
+
+### Test results (LEAF, preview, final run once each on the final code)
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| c1 block and mirrored guide | PASS | block 54.7 cm from the eyes, 28 cm below; block and tray span 20.4 x 10.9 degrees; 8691 target cells, 0 mismatches against the mirrored art |
+| c2 drag clears only where dragged | PASS | 360 cells carved, 0 outside the stroke band; hint gone after the first cut |
+| c3 test print shows missed ridge | PASS | 450 stray cells on print and block, 0 print vs block mismatches; proof 10.2 cm behind the block, tilt 60 degrees; span 20.4 x 23.5 degrees |
+| c4 fix ridge, clean print, next colour | PASS | outline on Test print after the fix, on "Print orange" after the clean print; then "Print violet", colour 2 guide 0 mismatches |
+| c5 final two-colour print | PASS | final print matches the artwork on 100.0% of pixels, chime; finished look, View reference hidden |
+| c6 grab, slide and turn the block | PASS | slid 8.9 cm and turned 35 degrees; guide, carved cell, stray pulse and print moved together |
+| c7 glasses view | PASS | block opacity 0.10, mat hidden, corner ticks, tray plate lightened; a cut still lands |
+| demo_miss_fix (new) | PASS | colour 1 carved in 145 pinches with one ridge left (72 cells); test print 1: 72 stray cells, all in the ripple, 0 elsewhere, same 72 outlined on the block; after the fix 0 left; test print 2: 0 strays, 0 mismatches, eye moved 0.00 cm |
+
+### Captures
+
+`_notes/shots/r4-1-block-guide.png`, `r4-2-test-print-stray.png`, `r4-3-final-print.png`, `r4-4-carving-feel.png`, `r4-5-glasses-view.png`, and the demo loop: `r4-miss-1-ridge-left.png`, `r4-miss-2-proof-shows-it.png`, `r4-miss-3-ridge-carved.png`, `r4-miss-4-clean-retest.png`. Same seated viewpoint in the Evening Room as rounds 2 and 3.
+
+### Notes for the next session and the video
+
+- To rehearse the demo, run demo_miss_fix from the LEAF panel. With `stop_at` set, it stops at that moment and leaves the Lens there, so you can talk over it. The green LEAF result text fades about 5.5 seconds after a run.
+- c4 and c5 now take about 60 seconds (colour 1 has three times as many cells), just over the LEAF tool's wait; read the Lens Studio log for their result.
+- The first LEAF run after a recompile was again swallowed by a Lens reload; run it again.
+- Lens Studio's preview interaction helper (a handler object it adds at the scene root) was used once for the carving shot and deleted before saving.
+- Lens Studio deleted `.agents/skills/plan-lens` again; restore with `git checkout -- .agents`.
+
+### Still open
+
+- Hiding View reference leaves its slot empty in the finished tray.
+- On the proof the night sky is dark paper, so in the preview it reads as part of the dark room; on the glasses that is by design.
+- Feel unproven without glasses: carving a large sky area by hand, and how the brighter outline and labels read on the real display.

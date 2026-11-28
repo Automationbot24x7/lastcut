@@ -103,5 +103,5 @@
     - '// @input vec3 orangeInk = {1,0.56,0.12} {"widget":"color"}'
     - '// @input vec3 violetInk = {0.63,0.4,1} {"widget":"color"}'
     - '// @input vec3 paperColour = {0.105,0.105,0.15} {"widget":"color"}'
-    - '// @input float inkFlashSeconds = 0.8 {"hint":"Seconds the block shows the ink colour after Print this colour", "widget":"slider", "min":0.2, "max":2, "step":0.05}'
+    - '// @input float inkFlashSeconds = 0.8 {"hint":"Seconds the block shows the ink colour after Print orange / Print violet", "widget":"slider", "min":0.2, "max":2, "step":0.05}'
     - '// @input bool debugColliders {"hint":"Wireframe every collider for hit-zone checks (preview restart)"}'

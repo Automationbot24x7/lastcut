@@ -4,16 +4,17 @@
  * Owns: the orchestration of the carve, test print, print colour loop. Creates the
  * LastCutCarveState and LastCutTextures, builds and binds the block layers (bevelled body,
  * lino top, glowing guide, carved recesses, stray outline), reacts to strokes and carve
- * changes, runs Test print, Print this colour (ink flash, layer advance, final print) and
- * Show finished, keeps the status line, the layer marker and progress ring, dismisses the
+ * changes, runs Test print, Print orange / Print violet (ink flash, layer advance, final
+ * print) and View reference, keeps the status line, the layer marker and progress ring, dismisses the
  * first-use hint after the first cut, pins the controls tray to the block's near edge (it
  * follows when the block is slid or turned, leaning on the mat in front of it), docks the
  * colour marker into the tray, sizes the block's hit areas, runs Glasses view (the stand-in
  * block and mat fade almost away and the stand-in gouge and shavings hide, so only the
  * guide, the carved areas and the marks show, as over a real block on real glasses),
  * redraws the carved texture once per frame (only the changed region), tells the tray which
- * button to press next (Test print once the colour is cleared, Print this colour after a clean
- * test print) and when the print is finished, drives LastCutGrounding (the proof stand and the
+ * button to press next (Test print once the colour is cleared, Print orange / Print violet
+ * after a clean test print), names the print button after the current colour, hides View
+ * reference and shows the finished look once both colours are printed, drives LastCutGrounding (the proof stand and the
  * Glasses view corner ticks), and exposes the read-only API that LEAF tests use.
  *
  * Inputs: carveController, printSheet, audio, controls, fx, hud (sibling components);
@@ -88,7 +89,7 @@ export class LastCutMain extends BaseScriptComponent {
 
     @input
     @widget(new SliderWidget(0.2, 2.0, 0.05))
-    @hint("Seconds the block shows the ink colour after Print this colour")
+    @hint("Seconds the block shows the ink colour after Print orange / Print violet")
     inkFlashSeconds: number = 0.8;
 
     @input
@@ -298,11 +299,13 @@ export class LastCutMain extends BaseScriptComponent {
         const done = this.state.getLayer() >= 2;
         this.controls.setTestPrintEnabled(!done);
         this.controls.setFinished(done);
+        this.controls.setPrintLabel(this.state.getLayer() === 0 ? "Print orange" : "Print violet");
+        this.controls.setReferenceVisible(!done);
         this.controls.setNextAction(this.computeNextAction());
     }
 
-    // The button to press next: Test print once this colour is all carved, Print this colour
-    // after a clean test print; none while there is carving to do, during the ink flash, or
+    // The button to press next: Test print once this colour is all carved, Print orange /
+    // Print violet after a clean test print; none while there is carving to do, during the ink flash, or
     // once both colours are printed.
     private computeNextAction(): LastCutNextAction {
         if (this.state === null) return "none";
@@ -793,6 +796,16 @@ export class LastCutMain extends BaseScriptComponent {
 
     isPrintColourEnabled(): boolean {
         return this.controls.isPrintColourEnabled();
+    }
+
+    /** The print button's label: "Print orange" for colour 1, "Print violet" for colour 2. */
+    getPrintLabel(): string {
+        return this.controls.getPrintLabel();
+    }
+
+    /** Whether View reference is showing (hidden once both colours are printed). */
+    isReferenceButtonVisible(): boolean {
+        return this.controls.isReferenceVisible();
     }
 
     isFinishedLook(): boolean {

@@ -27,12 +27,15 @@ export class C2DragClearsOnlyWhereDragged extends Scenario {
     const carver = new CarveLeafInteractor()
 
     const before = main.getCarvedCount()
-    const startI = 30
-    const row = 75
+    // A stroke across the night sky (all to be carved, away from the guide lines), so every
+    // cell the gouge passes over clears. Block row 89 prints 3 cm below the picture's top.
+    // A short stroke, so it ends well before the block's right edge.
+    const startI = 80
+    const row = 89
     expect(main.isCellCarved(startI, row)).toBe(false)
 
-    // Drag to the right (+x) from cell (15, 37).
-    await carver.dragFrom(surface, main.cellToWorld(startI, row), new vec3(0.25, 0, 0), 900)
+    // Drag to the right (+x) from cell (80, 89).
+    await carver.dragFrom(surface, main.cellToWorld(startI, row), new vec3(0.25, 0, 0), 550)
     await sleep(300)
 
     const after = main.getCarvedCount()

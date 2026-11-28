@@ -1,6 +1,7 @@
 """Turns the three-colour print artwork into everything the Lens reads.
 
-Input: a PNG of the design in three flat colours (violet sky, orange, dark paper). Any
+Input: a PNG of the design in three flat colours (dark paper, burnt orange, bright violet).
+The current design is the diving kingfisher, cleaned by tools/clean_kingfisher.py. Any
 image works as long as each pixel is closest to one of the three palette colours; it is
 cropped to 4:3 and cleaned (small specks removed) first.
 
@@ -16,7 +17,7 @@ The block carries the picture flipped top to bottom: the proof is pulled up over
 block's far edge on a top hinge, and turning a sheet over that edge flips it top to bottom,
 so the print reads the right way round.
 
-Usage: python tools/art_to_masks.py [Assets/Textures/gen/LinoArtBirdBranch.png]
+Usage: python tools/art_to_masks.py [Assets/Textures/gen/LinoArtKingfisher.png]
 """
 import sys
 from pathlib import Path
@@ -25,7 +26,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "Assets/Textures/gen/LinoArtBirdBranch.png"
+SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "Assets/Textures/gen/LinoArtKingfisher.png"
 
 GRID_W, GRID_H = 160, 120  # 1 mm cells over 16 x 12 cm
 WORK_W, WORK_H = 1600, 1200  # 0.1 mm per pixel for clean edges
@@ -35,7 +36,7 @@ OUT_W, OUT_H = 800, 600
 PAPER, ORANGE, VIOLET = 0, 1, 2
 PALETTE = {
     PAPER: (20, 20, 32),
-    ORANGE: (255, 138, 30),
+    ORANGE: (210, 96, 30),  # burnt orange
     VIOLET: (154, 92, 255),
 }
 GUIDE_RGB = (40, 235, 255)  # cyan glow

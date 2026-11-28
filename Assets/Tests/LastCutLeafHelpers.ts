@@ -109,17 +109,18 @@ export function isEnabledInHierarchy(name: string): boolean {
 }
 
 /**
- * Taps the carving surface until every remaining target cell of the current layer is
- * cleared, except cells the skip test protects. Tap centres are chosen to cover the most
+ * Taps the carving surface (one pinch per tap, through the real interaction pipeline) until
+ * every remaining target cell of the current layer is cleared, except cells the protect test
+ * keeps standing (a deliberately missed ridge). Tap centres are chosen to cover the most
  * remaining target cells while avoiding uncarved cells that should stay (to keep overcarving
- * low). Returns the number of taps.
+ * low), and never put the gouge over a protected cell. Returns the number of taps.
  */
 export async function clearTargets(
   main: LastCutMain,
   interactor: CarveLeafInteractor,
   surface: Interactable,
-  isProtectedColumn: (i: number) => boolean = () => false,
-  maxTaps: number = 1200,
+  isProtected: (i: number, j: number) => boolean = () => false,
+  maxTaps: number = 1600,
 ): Promise<number> {
   const w = main.getGridWidth()
   const h = main.getGridHeight()
@@ -127,14 +128,24 @@ export async function clearTargets(
   const reach = Math.ceil(rCells)
   let taps = 0
 
-  const centreAllowed = (ci: number): boolean => {
-    for (let di = -reach; di <= reach; di++) {
-      if (isProtectedColumn(ci + di) && Math.abs(di) <= rCells) {
-        return false
+  // Gouge centres whose disc would touch a protected cell are off limits.
+  const prot = new Uint8Array(w * h)
+  const forbidden = new Uint8Array(w * h)
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      if (!isProtected(i, j)) continue
+      prot[j * w + i] = 1
+      for (let dj = -reach; dj <= reach; dj++) {
+        for (let di = -reach; di <= reach; di++) {
+          if (di * di + dj * dj > rCells * rCells) continue
+          const x = i + di
+          const y = j + dj
+          if (x >= 0 && y >= 0 && x < w && y < h) forbidden[y * w + x] = 1
+        }
       }
     }
-    return true
   }
+  const centreAllowed = (ci: number, cj: number): boolean => forbidden[cj * w + ci] === 0
 
   while (taps < maxTaps) {
     // Find the first remaining target cell that some allowed centre can cover.
@@ -142,13 +153,13 @@ export async function clearTargets(
     for (let j = 0; j < h && best === null; j++) {
       for (let i = 0; i < w && best === null; i++) {
         if (!main.isCellTarget(i, j) || main.isCellCarved(i, j)) continue
-        if (isProtectedColumn(i)) continue
+        if (prot[j * w + i]) continue
         // Candidate centres within 4 cells of (i, j) that still cover it.
         for (let cj = j - 4; cj <= j + 4; cj++) {
           for (let ci = i - 4; ci <= i + 4; ci++) {
             if (ci < 0 || cj < 0 || ci >= w || cj >= h) continue
             if ((ci - i) * (ci - i) + (cj - j) * (cj - j) > (rCells - 0.5) * (rCells - 0.5)) continue
-            if (!centreAllowed(ci)) continue
+            if (!centreAllowed(ci, cj)) continue
             let score = 0
             for (let dj = -reach; dj <= reach; dj++) {
               for (let di = -reach; di <= reach; di++) {
@@ -174,15 +185,15 @@ export async function clearTargets(
   return taps
 }
 
-/** Counts remaining target cells, optionally only inside protected columns. */
+/** Counts remaining target cells, optionally only where `only` holds. */
 export function countRemaining(
   main: LastCutMain,
-  onlyColumn?: (i: number) => boolean,
+  only?: (i: number, j: number) => boolean,
 ): number {
   let n = 0
   for (let j = 0; j < main.getGridHeight(); j++) {
     for (let i = 0; i < main.getGridWidth(); i++) {
-      if (onlyColumn && !onlyColumn(i)) continue
+      if (only && !only(i, j)) continue
       if (main.isCellTarget(i, j) && !main.isCellCarved(i, j)) n++
     }
   }
@@ -192,10 +203,22 @@ export function countRemaining(
 export const INIT_WAIT_MS = 1500
 export const PEEL_WAIT_MS = 1400
 
-// The "missed ridge": a 1.2 cm wide band of block columns across the branch that the
-// first carving pass deliberately leaves standing (the branch crosses the whole block).
+// The "missed ridge" for c3 and c4: a 1.2 cm wide band of block columns that the first
+// carving pass deliberately leaves standing. Its colour 1 cells are a strip of night sky
+// above the kingfisher's wing.
 export const RIDGE_LO = 60
 export const RIDGE_HI = 71
+
+// The demo's missed ridge: the left side of the ripple ring, in print millimetres (the
+// print's top-left is 0, 0). Left standing, it prints as a bar of ink across the dark ring.
+export const RIPPLE_RIDGE_MM = {x0: 85, x1: 93, y0: 85, y1: 97}
+
+/** Whether block cell (i, j) prints inside the demo's missed ripple ridge, grown by `growMm`. */
+export function inRippleRidge(main: LastCutMain, i: number, j: number, growMm: number = 0): boolean {
+  const p = main.printPixelOf(i, j)
+  const r = RIPPLE_RIDGE_MM
+  return p.px >= r.x0 - growMm && p.px <= r.x1 + growMm && p.py >= r.y0 - growMm && p.py <= r.y1 + growMm
+}
 
 /**
  * Angular size of a set of world points seen from `eye`, in degrees, measured across and up

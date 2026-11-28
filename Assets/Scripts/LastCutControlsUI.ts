@@ -5,11 +5,12 @@
 // colour marker), the three UIKit Buttons (TestPrintButton, PrintColourButton,
 // ShowFinishedButton) and the GlassesViewButton toggle, laid out with UIKit FlexLayout (a
 // column holding the status line above a row of buttons). Craft icons: a peeling print for
-// Test print, a brayer for Print this colour, an eye for Show finished picture, glasses for
+// Test print, a brayer for Print orange / Print violet, an eye for View reference, glasses for
 // Glasses view (drawn by tools/make_icons.py).
-// It is a passive view: it shows the status string it is given (short, large type), puts a
-// pulsing glow ring around the button to press next, dims disabled buttons clearly, turns the
-// status gold when the print is finished, lightens its plate in Glasses view, and reports
+// It is a passive view: it shows the status string it is given (short, large type), names the
+// print button after the colour it inks, puts a bright outline around the button to press
+// next, dims disabled buttons clearly, hides View reference once the print is finished, turns
+// the status gold when the print is finished, lightens its plate in Glasses view, and reports
 // presses through events.
 //
 // @inputs (look only): statusColour, panelColour, statusTextSize, buttonTextSize.
@@ -50,8 +51,8 @@ const MARKER_ANCHOR_NAME = "MarkerAnchor"
 
 // ---- Button labels ----
 const TEST_PRINT_LABEL = "Test print"
-const PRINT_COLOUR_LABEL = "Print this colour"
-const SHOW_FINISHED_LABEL = "Show finished picture"
+const PRINT_COLOUR_LABEL = "Print orange" // renamed per colour by setPrintLabel
+const SHOW_FINISHED_LABEL = "View reference"
 const GLASSES_VIEW_LABEL = "Glasses"
 
 // ---- Layout (local cm) ----
@@ -84,29 +85,32 @@ const MARKER_W = 2.1
 const CONTENT_Z = 0.1
 
 // ---- Look defaults ----
-// Text sizes are font units, sized so the longest label ("Show finished picture") fits its
-// 4 cm button on one line. The status line is about twice the round 2 size (18), and every
-// status is six words or fewer, so it reads at a glance from about 55 cm.
+// Text sizes are font units, sized so the longest label ("View reference") fits its 4 cm
+// button on one line. The status line is about twice the round 2 size (18), and every status
+// is six words or fewer, so it reads at a glance from about 55 cm. Button labels grew from 17
+// to 21 once "Show finished picture" became "View reference".
 const DEFAULT_STATUS_TEXT_SIZE = 34
-const DEFAULT_BUTTON_TEXT_SIZE = 17
+const DEFAULT_BUTTON_TEXT_SIZE = 21
 const DEFAULT_STATUS_COLOUR = new vec4(0.96, 0.94, 0.9, 1)
 const DEFAULT_PANEL_COLOUR = new vec4(0.09, 0.1, 0.13, 0.85)
 const PANEL_BORDER_COLOUR = new vec4(0.55, 0.58, 0.66, 0.55)
 const STATUS_WEIGHT = 600
-// Next-step glow: the guide's cyan, which already means "act here". A border-only ring just
-// outside the button's outline, so it never covers the face.
-const NEXT_GLOW_COLOUR = new vec4(0.35, 1.0, 0.95, 1)
-const NEXT_GLOW_PAD = 0.17
-const NEXT_GLOW_BORDER = 0.11
+// Next-step outline: the guide's cyan, which already means "act here", bright and wide enough
+// to read at recording size. A border-only ring just outside the button's outline, so it
+// never covers the face. It breathes gently but never drops below 80%.
+const NEXT_GLOW_COLOUR = new vec4(0.45, 1.0, 0.96, 1)
+const NEXT_GLOW_PAD = 0.16
+const NEXT_GLOW_BORDER = 0.17
 const NEXT_GLOW_HZ = 0.9
-const NEXT_LABEL_COLOUR = new vec4(0.78, 1.0, 0.97, 1)
+const NEXT_GLOW_MIN_ALPHA = 0.8
+const NEXT_LABEL_COLOUR = new vec4(0.82, 1.0, 0.98, 1)
 const DISABLED_OPACITY = 0.25
 // Finished: warm gold status and plate border.
 const FINISHED_COLOUR = new vec4(1.0, 0.84, 0.42, 1)
 const FINISHED_BORDER_COLOUR = new vec4(1.0, 0.8, 0.35, 0.95)
 const FINISHED_BORDER_CM = 0.09
 
-/** Which button to press next: none (keep carving), Test print, or Print this colour. */
+/** Which button to press next: none (keep carving), Test print, or Print orange / Print violet. */
 export type LastCutNextAction = "none" | "test" | "print"
 
 const UI_THEME = "System3"
@@ -143,9 +147,9 @@ export class LastCutControlsUI extends BaseScriptComponent {
 
   /** Fires when the Test print button is pinched. */
   public readonly onTestPrint: PublicApi<void> = this.testPrintEvent.publicApi()
-  /** Fires when the Print this colour button is pinched (never while it is disabled). */
+  /** Fires when the print button (Print orange / Print violet) is pinched (never while it is disabled). */
   public readonly onPrintColour: PublicApi<void> = this.printColourEvent.publicApi()
-  /** Fires when the Show finished picture button is pinched. */
+  /** Fires when the View reference button is pinched. */
   public readonly onShowFinished: PublicApi<void> = this.showFinishedEvent.publicApi()
   /** Fires with the new state when the Glasses view toggle is pinched. */
   public readonly onGlassesView: PublicApi<boolean> = this.glassesViewEvent.publicApi()
@@ -163,6 +167,8 @@ export class LastCutControlsUI extends BaseScriptComponent {
   private statusWasSet: boolean = false
   private printColourEnabled: boolean = true
   private testPrintEnabled: boolean = true
+  private printLabel: string = PRINT_COLOUR_LABEL
+  private referenceVisible: boolean = true
   private built: boolean = false
 
   private plate: RoundedRectangle | null = null
@@ -191,7 +197,7 @@ export class LastCutControlsUI extends BaseScriptComponent {
     }
   }
 
-  /** Enables or greys out the Print this colour button. A disabled button ignores pinches. */
+  /** Enables or greys out the print button. A disabled button ignores pinches. */
   public setPrintColourEnabled(enabled: boolean): void {
     this.printColourEnabled = enabled
     if (this.printColourButton && !isNull(this.printColourButton)) {
@@ -210,7 +216,29 @@ export class LastCutControlsUI extends BaseScriptComponent {
     this.refreshButtonLooks()
   }
 
-  /** Puts the pulsing glow ring on the button to press next (or on none while carving). */
+  /** Names the print button after the colour it inks: "Print orange" or "Print violet". */
+  public setPrintLabel(label: string): void {
+    if (!label || label === this.printLabel) return
+    this.printLabel = label
+    const content = this.contents.get(PRINT_COLOUR_NAME)
+    if (content && !isNull(content)) {
+      content.text = label
+      this.looksShown.delete(PRINT_COLOUR_NAME) // UIKit restyles on a text write: reapply the look
+      this.refreshButtonLooks()
+    }
+  }
+
+  /** Shows or hides View reference (hidden once both colours are printed). */
+  public setReferenceVisible(visible: boolean): void {
+    if (visible === this.referenceVisible) return
+    this.referenceVisible = visible
+    const btn = this.showFinishedButton
+    if (btn && !isNull(btn)) {
+      btn.getSceneObject().enabled = visible
+    }
+  }
+
+  /** Puts the bright outline on the button to press next (or on none while carving). */
   public setNextAction(next: LastCutNextAction): void {
     if (next === this.nextAction) return
     this.nextAction = next
@@ -245,7 +273,19 @@ export class LastCutControlsUI extends BaseScriptComponent {
     return this.statusValue
   }
 
-  /** Whether the Print this colour button currently accepts pinches. */
+  /** The print button's label ("Print orange" or "Print violet"). */
+  public getPrintLabel(): string {
+    const content = this.contents.get(PRINT_COLOUR_NAME)
+    return content && !isNull(content) ? content.text : this.printLabel
+  }
+
+  /** Whether View reference is showing. */
+  public isReferenceVisible(): boolean {
+    const btn = this.showFinishedButton
+    return btn && !isNull(btn) ? btn.getSceneObject().enabled : this.referenceVisible
+  }
+
+  /** Whether the print button currently accepts pinches. */
   public isPrintColourEnabled(): boolean {
     return this.printColourEnabled
   }
@@ -396,7 +436,7 @@ export class LastCutControlsUI extends BaseScriptComponent {
         this.testPrintEvent.invoke()
       }
     })
-    this.printColourButton = this.buildButton(root, row, rowFlex, PRINT_COLOUR_NAME, PRINT_COLOUR_LABEL, brayerIcon, BUTTON_W, false, () => {
+    this.printColourButton = this.buildButton(root, row, rowFlex, PRINT_COLOUR_NAME, this.printLabel, brayerIcon, BUTTON_W, false, () => {
       if (this.printColourEnabled) {
         this.printColourEvent.invoke()
       }
@@ -418,6 +458,7 @@ export class LastCutControlsUI extends BaseScriptComponent {
     // Apply any state pushed before the build (or keep the default enabled state).
     this.printColourButton.inactive = !this.printColourEnabled
     this.testPrintButton.inactive = !this.testPrintEnabled
+    this.showFinishedButton.getSceneObject().enabled = this.referenceVisible
     this.refreshButtonLooks()
   }
 
@@ -468,7 +509,8 @@ export class LastCutControlsUI extends BaseScriptComponent {
     if (name === "") return
     const glow = this.glows.get(name)
     if (!glow || isNull(glow) || !glow.getSceneObject().enabled) return
-    const a = 0.62 + 0.38 * Math.sin(this.clock * 2 * Math.PI * NEXT_GLOW_HZ)
+    const s = 0.5 + 0.5 * Math.sin(this.clock * 2 * Math.PI * NEXT_GLOW_HZ)
+    const a = NEXT_GLOW_MIN_ALPHA + (1 - NEXT_GLOW_MIN_ALPHA) * s
     glow.borderColor = new vec4(NEXT_GLOW_COLOUR.x, NEXT_GLOW_COLOUR.y, NEXT_GLOW_COLOUR.z, a)
   }
 

@@ -18,7 +18,7 @@ import {
   artClassOfCell,
 } from "./LastCutLeafHelpers"
 
-/** Criterion 4: after fixing it, a new test print is clean, and Print this colour moves the guide to colour 2. */
+/** Criterion 4: after fixing it, a new test print is clean, and Print orange moves the guide to colour 2. */
 @component
 export class C4FixRidgeCleanPrintNextColour extends Scenario {
   async run(): Promise<void> {
@@ -49,12 +49,15 @@ export class C4FixRidgeCleanPrintNextColour extends Scenario {
     expect(main.isTestPrintShowing()).toBe(true)
     expect(main.getLastTestPrintStrayCount()).toBe(0)
     expect(isEnabledInHierarchy("PrintStrayMarks")).toBe(false)
-    // Clean: the glow moves to Print this colour, and the status says so in three words.
-    print(`[C4] next step after a clean test print: ${main.getNextAction()}, status "${main.getStatusText()}"`)
+    // Clean: the outline moves to the print button, named after the colour it inks, and the
+    // status says so in three words.
+    print(`[C4] next step after a clean test print: ${main.getNextAction()} ("${main.getPrintLabel()}"), status "${main.getStatusText()}"`)
     expect(main.getNextAction()).toBe("print")
+    expect(main.getPrintLabel()).toBe("Print orange")
     expect(main.getStatusText()).toBe("Clean. Print orange")
 
-    // Print this colour moves the guide to colour 2 (paper and orange areas, mirrored).
+    // Print orange moves the guide to colour 2 (paper and orange areas, mirrored), and the
+    // button now reads Print violet.
     await pressButton("PrintColourButton")
     await sleep(1500)
     expect(main.getLayer()).toBe(1)
@@ -74,6 +77,9 @@ export class C4FixRidgeCleanPrintNextColour extends Scenario {
     expect(mismatch).toBe(0)
     expect(newTargets).toBeGreaterThan(100)
     expect(main.getStepLabel()).toBe("Colour 2 of 2")
+    print(`[C4] print button now "${main.getPrintLabel()}", View reference shown ${main.isReferenceButtonVisible()}`)
+    expect(main.getPrintLabel()).toBe("Print violet")
+    expect(main.isReferenceButtonVisible()).toBe(true)
     // Carving again: no button glows until colour 2 is cleared.
     expect(main.getNextAction()).toBe("none")
   }
