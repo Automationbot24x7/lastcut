@@ -204,14 +204,15 @@ export const INIT_WAIT_MS = 1500
 export const PEEL_WAIT_MS = 1400
 
 // The "missed ridge" for c3 and c4: a 1.2 cm wide band of block columns that the first
-// carving pass deliberately leaves standing. Its colour 1 cells are a strip of night sky
-// above the kingfisher's wing.
+// carving pass deliberately leaves standing. Its colour 1 cells are strips of night sky
+// above and below the diving kingfisher, and the end of the outer ripple ring.
 export const RIDGE_LO = 60
 export const RIDGE_HI = 71
 
-// The demo's missed ridge: the left side of the ripple ring, in print millimetres (the
-// print's top-left is 0, 0). Left standing, it prints as a bar of ink across the dark ring.
-export const RIPPLE_RIDGE_MM = {x0: 85, x1: 93, y0: 85, y1: 97}
+// The demo's missed ridge: the left arm of the inner ripple ring, from its tip inward, in
+// print millimetres (the print's top-left is 0, 0). Left standing, it prints as a bar of ink
+// across the dark ring.
+export const RIPPLE_RIDGE_MM = {x0: 70, x1: 92, y0: 94, y1: 103}
 
 /** Whether block cell (i, j) prints inside the demo's missed ripple ridge, grown by `growMm`. */
 export function inRippleRidge(main: LastCutMain, i: number, j: number, growMm: number = 0): boolean {

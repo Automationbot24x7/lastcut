@@ -255,3 +255,48 @@ It carves colour 1 with pinches but leaves the left side of the ripple ring stan
 - Hiding View reference leaves its slot empty in the finished tray.
 - On the proof the night sky is dark paper, so in the preview it reads as part of the dark room; on the glasses that is by design.
 - Feel unproven without glasses: carving a large sky area by hand, and how the brighter outline and labels read on the real display.
+
+## Round 4b: a kingfisher that reads at a glance (29 Nov 2026)
+
+An outside check scored the round 4 finished print 4 out of 10 as a hero image. The wing with its parallel slots read as an oven mitt, the violet head ran straight into the violet water so the bird seemed to sit on it, and the curved bare-paper beak looked like a spoon stirring a bowl. This round changes only the artwork, and the few test settings that depend on where things sit in the picture.
+
+### The new picture
+
+- The image generator in our toolchain made four new variants from the round 4 brief plus the fixes. We picked the third one (`Assets/Textures/gen/LinoArtKingfisherDive.png`, prompt saved next to it): the whole bird points down in a steep dive, the wing is a swept-back crescent, the beak is a straight dagger, and dark sky shows clearly between the bird and the water. Two variants dived too shallowly and one looked like a hovering hummingbird; they are kept in `_notes/art/r4b-variants`. The round 4 master moved to `_notes/art/r4-variants` and stays in the repo history.
+- `tools/clean_kingfisher.py` is rewritten for the new master. Measured on the 16 x 12 cm block:
+  - The bird is airborne: 11.4 mm of dark sky between its body and the water line. Only the beak tip crosses the line, into a dark splash.
+  - The beak is a straight, sharp dagger at 57 degrees below level; the body is tilted 45 degrees to match.
+  - The wing is a crescent with two tapered cuts that point back to the shoulder. Three cuts do not fit with 6 mm of violet round each, so it has two. To make room for them, the wing's back edge fills out by 3 mm and the top of the orange breast steps down 3 mm.
+  - The thin dark line the generator drew between breast and head is gone, the ragged orange tufts at the flank are trimmed, and the eye sits on a round head with 6 mm of violet all round it.
+  - The water is redrawn: a dark splash round the beak tip, two broad ripple rings in front of it, and the breast's reflection broken into three wavy orange bands.
+  - The carving rule holds: the closest separately carved details are 6.0 mm apart for colour 1 (dark paper) and for colour 2 (dark paper plus orange).
+- `tools/art_to_masks.py` turned it into the masks, guides and carve grid as before. Colour 1 now has 12,877 cells to carve (8,691 in round 4), because there is more night sky above the water; colour 2 has 671.
+
+### Test settings that followed the art
+
+- demo_miss_fix: the missed ridge is now the left arm of the inner ripple ring, from its tip inward (`RIPPLE_RIDGE_MM` in `Assets/Tests/LastCutLeafHelpers.ts`). The test carver loses about two columns where the box cuts across the ring, so the box covers the whole arm: 68 cells stay standing (72 in round 4).
+- c7: its test cut moved to open night sky. The old spot is now water just under the water line, where the edge snap rightly holds the cut.
+
+### Test results (LEAF, preview, final run once each on the final code)
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| c1 block and mirrored guide | PASS | block 54.7 cm from the eyes, 28 cm below; block and tray span 20.4 x 10.9 degrees; 12877 target cells, 0 mismatches against the mirrored art |
+| c2 drag clears only where dragged | PASS | 330 cells carved, 0 outside the stroke band; hint gone after the first cut |
+| c3 test print shows missed ridge | PASS | 616 stray cells on print and block, 0 print vs block mismatches; proof 10.2 cm behind the block, tilt 60 degrees; span 20.4 x 23.5 degrees |
+| c4 fix ridge, clean print, next colour | PASS | 0 left after the fix; "Clean. Print orange"; then "Print violet", colour 2 guide 0 mismatches, 671 cells to carve |
+| c5 final two-colour print | PASS | final print matches the artwork on 100.0% of pixels; finished look, View reference hidden |
+| c6 grab, slide and turn the block | PASS | slid 6.7 cm and turned 23.5 degrees; guide, carved cell, stray pulse and print moved together |
+| c7 glasses view | PASS | block opacity 0.10, mat hidden, corner ticks, tray plate lightened; a cut still lands |
+| demo_miss_fix | PASS | colour 1 carved in 186 pinches with the ring's left arm left standing (68 cells); test print 1: 68 stray cells, all in the ripple, 0 elsewhere; after the fix 0 left; test print 2: 0 strays, 0 mismatches, eye moved 0.00 cm |
+
+c3, c4, c5 and demo_miss_fix take 55 to 100 seconds now, longer than the LEAF tool waits; their results come from the Lens Studio log. Start the next scenario only after the log shows the last one finished: starting one cuts off the run in progress.
+
+### Captures
+
+`_notes/shots/r4b-3-final-print.png` and `r4b-miss-2-proof-shows-it.png`, from the same seated viewpoint in the Evening Room as round 4 (Preview 1).
+
+### Still open
+
+- The finished print's night sky is dark paper, so in the preview it still reads as part of the dark room; on the glasses that is by design.
+- The reflection bands sit a little left of the breast, to stay 6 mm clear of the ripple rings.

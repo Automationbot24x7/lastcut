@@ -43,9 +43,10 @@ export class C7GlassesView extends Scenario {
     expect(main.areBlockCornerTicksVisible()).toBe(true)
     expect(plate.x > 0.18).toBe(true)
 
-    // Carving still works, and the stand-in gouge stays hidden while it cuts.
-    const ci = 40
-    const cj = 30
+    // Carving still works, and the stand-in gouge stays hidden while it cuts. Block cell
+    // (120, 80) prints in open night sky, well clear of the bird and the water line.
+    const ci = 120
+    const cj = 80
     await carver.tapAt(surface, main.cellToWorld(ci, cj))
     await sleep(200)
     print(`[C7] cut in glasses view: cell carved ${main.isCellCarved(ci, cj)}, gouge shown ${isEnabledInHierarchy("GougeTool")}`)
