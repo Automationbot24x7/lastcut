@@ -4,6 +4,8 @@
 
 Built for Devpost's *Learn AR with SPECS* (round 2). Runs in the Lens Studio preview; no SPECS device needed.
 
+**Demo video (2:37):** https://youtu.be/Prga3nz1r4s
+
 ![LastCut in the Lens Studio preview](devpost/media/lastcut-preview.png)
 
 ## Who it's for
